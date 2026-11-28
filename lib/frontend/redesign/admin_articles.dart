@@ -231,26 +231,69 @@ Future<bool> _confirmArticleDelete(
   final extras = comments + likes > 0
       ? ', together with its ${plural(comments, 'comment')} and ${plural(likes, 'like')}'
       : '';
+  return _confirmArticleAction(
+    context,
+    title: 'Delete article?',
+    message:
+        '"$title" will be removed from the Health Library$extras. '
+        'This cannot be undone.',
+    confirm: 'Delete',
+    destructive: true,
+  );
+}
+
+/// Confirmation used for every article action (publish, move to drafts,
+/// save changes, delete). Cancel and the action sit side by side at equal
+/// width and always stay on one line: a label that does not fit shrinks
+/// instead of wrapping or stacking the buttons.
+Future<bool> _confirmArticleAction(
+  BuildContext context, {
+  required String title,
+  required String message,
+  required String confirm,
+  bool destructive = false,
+}) async {
+  Widget label(String text) => FittedBox(
+    fit: BoxFit.scaleDown,
+    child: Text(text, maxLines: 1, softWrap: false),
+  );
+  const padding = EdgeInsets.symmetric(horizontal: 8, vertical: 14);
   final confirmed = await showDialog<bool>(
     context: context,
     builder: (dialogContext) => AlertDialog(
-      actionsAlignment: MainAxisAlignment.center,
-      title: const Text('Delete article?'),
-      content: Text(
-        '"$title" will be removed from the Health Library$extras. '
-        'This cannot be undone.',
+      title: Text(title),
+      contentPadding: const EdgeInsets.fromLTRB(24, 12, 24, 24),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(message, style: const TextStyle(height: 1.45)),
+          const SizedBox(height: 20),
+          Row(
+            key: const ValueKey('article_confirm_buttons'),
+            children: [
+              Expanded(
+                child: OutlinedButton(
+                  onPressed: () => Navigator.pop(dialogContext, false),
+                  style: OutlinedButton.styleFrom(padding: padding),
+                  child: label('Cancel'),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: FilledButton(
+                  onPressed: () => Navigator.pop(dialogContext, true),
+                  style: FilledButton.styleFrom(
+                    padding: padding,
+                    backgroundColor: destructive ? AppColors.error : null,
+                  ),
+                  child: label(confirm),
+                ),
+              ),
+            ],
+          ),
+        ],
       ),
-      actions: [
-        OutlinedButton(
-          onPressed: () => Navigator.pop(dialogContext, false),
-          child: const Text('Cancel'),
-        ),
-        FilledButton(
-          onPressed: () => Navigator.pop(dialogContext, true),
-          style: FilledButton.styleFrom(backgroundColor: AppColors.error),
-          child: const Text('Delete'),
-        ),
-      ],
     ),
   );
   return confirmed == true;
@@ -423,29 +466,18 @@ class _AdminArticleDetailPageState extends State<AdminArticleDetailPage> {
   }
 
   Future<void> _setStatus(String status) async {
-    if (status == 'draft') {
-      final confirmed = await showDialog<bool>(
-        context: context,
-        builder: (dialogContext) => AlertDialog(
-          title: const Text('Move to drafts?'),
-          content: const Text(
-            'Help seekers and volunteers will no longer see this article or its comments. '
-            'You can publish it again at any time.',
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(dialogContext, false),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(dialogContext, true),
-              child: const Text('Move to drafts'),
-            ),
-          ],
-        ),
-      );
-      if (confirmed != true || !mounted) return;
-    }
+    final publish = status == 'published';
+    final confirmed = await _confirmArticleAction(
+      context,
+      title: publish ? 'Publish article?' : 'Move to drafts?',
+      message: publish
+          ? 'Help seekers and volunteers will be able to read this article and '
+              'comment on it straight away. You can move it back to drafts at any time.'
+          : 'Help seekers and volunteers will no longer see this article or its comments. '
+              'You can publish it again at any time.',
+      confirm: publish ? 'Publish' : 'Move to drafts',
+    );
+    if (!confirmed || !mounted) return;
     setState(() => _busy = true);
     try {
       await ArticleAdminService.setStatus(_id, status);
@@ -701,46 +733,14 @@ class _ArticleEditorPageState extends State<ArticleEditorPage> {
   }
 
   /// Editing: "Save changes?" with Cancel / Save, side by side.
-  Future<bool> _confirmSave({required bool published}) async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('Save changes?'),
-        contentPadding: const EdgeInsets.fromLTRB(24, 12, 24, 24),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text(
-              published
-                  ? 'Your changes will be visible to help seekers and volunteers straight away.'
-                  : 'Your changes will be saved. The article stays a draft that only administrators can see.',
-              style: const TextStyle(height: 1.45),
-            ),
-            const SizedBox(height: 20),
-            Row(
-              children: [
-                Expanded(
-                  child: OutlinedButton(
-                    onPressed: () => Navigator.pop(dialogContext, false),
-                    child: const Text('Cancel'),
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: FilledButton(
-                    onPressed: () => Navigator.pop(dialogContext, true),
-                    child: const Text('Save'),
-                  ),
-                ),
-              ],
-            ),
-          ],
-        ),
-      ),
-    );
-    return confirmed == true;
-  }
+  Future<bool> _confirmSave({required bool published}) => _confirmArticleAction(
+    context,
+    title: 'Save changes?',
+    message: published
+        ? 'Your changes will be visible to help seekers and volunteers straight away.'
+        : 'Your changes will be saved. The article stays a draft that only administrators can see.',
+    confirm: 'Save',
+  );
 
   /// Adding: asks whether to publish now or keep the article as a draft.
   /// The two choices sit side by side at equal width (no stacked buttons);

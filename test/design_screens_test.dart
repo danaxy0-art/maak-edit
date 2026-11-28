@@ -22,7 +22,7 @@ import 'package:maak_app/frontend/auth/login_screen.dart';
 import 'package:maak_app/frontend/auth/new_password_screen.dart';
 import 'package:maak_app/frontend/redesign/registration.dart';
 import 'package:maak_app/frontend/redesign/admin.dart';
-import 'package:maak_app/frontend/redesign/condition_field.dart';
+import 'package:maak_app/frontend/redesign/multi_condition_field.dart';
 import 'package:maak_app/frontend/volunteer/volunteer_rejected_screen.dart';
 import 'package:maak_app/frontend/theme/app_theme.dart';
 
@@ -119,7 +119,7 @@ void main() {
             home: Scaffold(
               body: Form(
                 key: form,
-                child: ConditionField(onChanged: (_) {}),
+                child: MultiConditionField(values: const [], onChanged: (_) {}),
               ),
             ),
           ),
