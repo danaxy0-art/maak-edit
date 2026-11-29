@@ -154,7 +154,7 @@ void main() {
     });
   });
 
-  testScreen('volunteer profile shows the badge and what it means', (
+  testScreen('volunteer profile shows the badge without the long note', (
     tester,
   ) async {
     fakeBackend = backendFrom({
@@ -172,7 +172,8 @@ void main() {
       ),
     );
     expect(find.text('Expert badge'), findsOneWidget);
-    expect(find.text(badgeMeaning), findsOneWidget);
+    expect(find.text(badgeMeaning), findsNothing);
+    expect(find.text('Available times'), findsNothing);
     expect(find.text('4 ratings'), findsOneWidget);
     expect(find.text('Approved volunteer'), findsOneWidget);
     expect(tester.takeException(), isNull);

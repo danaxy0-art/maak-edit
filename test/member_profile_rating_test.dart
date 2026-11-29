@@ -3,7 +3,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:maak_app/backend/services/volunteer_stats_service.dart';
+import 'package:maak_app/frontend/redesign/badges.dart' show badgeMeaning;
 import 'package:maak_app/frontend/redesign/member_profile.dart';
+import 'package:maak_app/frontend/redesign/sessions.dart'
+    show VolunteerSlotsPage;
 
 import 'helpers/screen_harness.dart';
 
@@ -85,6 +88,62 @@ void main() {
       '/volunteer_badge_levels': [],
     });
     expect(find.text('No ratings yet'), findsOneWidget);
+  });
+
+  group('help seeker action on a volunteer profile', () {
+    const me = '00000000-0000-0000-0000-000000000001';
+    Map<String, Object?> request(String status) => {
+      'id': 'r1',
+      'seeker_id': me,
+      'volunteer_id': _volunteer,
+      'status': status,
+    };
+    Map<String, Object> routes(List<Object> requests) => {
+      '/rpc/get_maak_member_profile': _profile(),
+      '/rpc/maak_volunteer_stats': [_stats()],
+      '/volunteer_badge_levels': [],
+      '/rpc/my_support_requests': requests,
+      '/rpc/request_peer_support': <String, Object>{},
+      '/rpc/volunteer_available_slots': <Object>[],
+    };
+
+    testScreen('no badge note, but member since is kept', (tester) async {
+      await _open(tester, routes([]));
+      expect(find.text(badgeMeaning), findsNothing);
+      expect(find.text('Member since March 2026'), findsOneWidget);
+    });
+
+    testScreen('no active request: Request support sends one in place', (
+      tester,
+    ) async {
+      await _open(tester, routes([request('declined')]));
+      expect(find.text('Request support or a session'), findsNothing);
+      expect(find.text('Book a session'), findsNothing);
+      await tester.ensureVisible(find.text('Request support'));
+      await tester.tap(find.text('Request support'));
+      await settle(tester);
+      expect(
+        sentRequests.where(
+          (r) => r.url.path.endsWith('/rpc/request_peer_support'),
+        ),
+        hasLength(1),
+      );
+      expect(find.byType(MemberProfilePage), findsOneWidget);
+      expect(find.text('Book a session'), findsOneWidget);
+    });
+
+    for (final status in ['pending', 'accepted']) {
+      testScreen('$status request: Book a session opens the times', (
+        tester,
+      ) async {
+        await _open(tester, routes([request(status)]));
+        expect(find.text('Request support'), findsNothing);
+        await tester.ensureVisible(find.text('Book a session'));
+        await tester.tap(find.text('Book a session'));
+        await settle(tester);
+        expect(find.byType(VolunteerSlotsPage), findsOneWidget);
+      });
+    }
   });
 
   testScreen('a help seeker\'s profile shows no rating', (tester) async {

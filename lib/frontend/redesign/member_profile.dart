@@ -6,7 +6,7 @@ import '../design/tokens.dart';
 import '../widgets/user_photo.dart';
 import 'feedback.dart';
 import 'ratings.dart' show VolunteerStatsLine;
-import 'support.dart' show VolunteerDetailPage;
+import 'sessions.dart' show VolunteerSlotsPage;
 import 'ui.dart' show RoleChip, initials;
 
 /// Another member's profile, opened by tapping a photo or name in a chat or
@@ -43,6 +43,11 @@ class _MemberProfilePageState extends State<MemberProfilePage> {
   Object? _error;
   bool _loading = true;
 
+  /// Whether the signed-in help seeker has a pending or accepted support
+  /// request with this volunteer. Null when it does not apply or is unknown.
+  bool? _activeRequest;
+  bool _requesting = false;
+
   @override
   void initState() {
     super.initState();
@@ -60,10 +65,18 @@ class _MemberProfilePageState extends State<MemberProfilePage> {
         params: {'p_user_id': widget.userId},
       );
       final viewerRole = await SupabaseService.getMyRole();
+      final data = Map<String, dynamic>.from(profile as Map);
+      final activeRequest =
+          viewerRole == 'help_seeker' &&
+              data['role'] == 'volunteer' &&
+              data['is_self'] != true
+          ? await _hasActiveRequest()
+          : null;
       if (!mounted) return;
       setState(() {
-        _profile = Map<String, dynamic>.from(profile as Map);
+        _profile = data;
         _viewerRole = viewerRole;
+        _activeRequest = activeRequest;
         _loading = false;
       });
     } catch (error) {
@@ -72,6 +85,35 @@ class _MemberProfilePageState extends State<MemberProfilePage> {
         _error = error;
         _loading = false;
       });
+    }
+  }
+
+  /// A pending or accepted request already connects the two members, so a
+  /// new request is not possible; booking a session is the next step.
+  Future<bool?> _hasActiveRequest() async {
+    try {
+      final requests = await SupabaseService.getRequests();
+      return requests.any(
+        (row) =>
+            otherParticipantId(row) == widget.userId &&
+            (row['status'] == 'pending' || row['status'] == 'accepted'),
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> _requestSupport() async {
+    setState(() => _requesting = true);
+    try {
+      await SupabaseService.requestSupport(widget.userId);
+      if (!mounted) return;
+      setState(() => _activeRequest = true);
+      showSuccess(context, 'Support request sent.');
+    } catch (error) {
+      if (mounted) showAppError(context, error);
+    } finally {
+      if (mounted) setState(() => _requesting = false);
     }
   }
 
@@ -159,11 +201,7 @@ class _MemberProfilePageState extends State<MemberProfilePage> {
           const SizedBox(height: MaakSpace.sm),
           RoleChip(_isVolunteer ? 'Volunteer' : 'Help seeker'),
           if (_isVolunteer && p['approved'] == true)
-            VolunteerStatsLine(
-              volunteerId: widget.userId,
-              center: true,
-              explainBadge: true,
-            ),
+            VolunteerStatsLine(volunteerId: widget.userId, center: true),
           if (since != null) ...[
             const SizedBox(height: MaakSpace.sm),
             Text(
@@ -183,8 +221,8 @@ class _MemberProfilePageState extends State<MemberProfilePage> {
     final language = (p['language'] ?? '').toString();
     final hasSupportDetails = conditions.isNotEmpty || language.isNotEmpty;
     final self = p['is_self'] == true;
-    // A help seeker looking at an approved volunteer can go on to request
-    // support or a session from the full volunteer page.
+    // A help seeker looking at an approved volunteer can request support,
+    // or book a session once a request is pending or accepted.
     final canRequest = _viewerRole == 'help_seeker' &&
         _isVolunteer &&
         p['approved'] == true &&
@@ -245,15 +283,29 @@ class _MemberProfilePageState extends State<MemberProfilePage> {
         ),
       if (canRequest) ...[
         const SizedBox(height: MaakSpace.lg),
-        PillButton(
-          'Request support or a session',
-          icon: Icons.volunteer_activism_outlined,
-          expand: true,
-          onPressed: () => Navigator.push(
-            context,
-            MaterialPageRoute(builder: (_) => VolunteerDetailPage(volunteer: p)),
+        if (_activeRequest == true)
+          PillButton(
+            'Book a session',
+            icon: Icons.event_available_outlined,
+            expand: true,
+            onPressed: () => Navigator.push(
+              context,
+              MaterialPageRoute(
+                builder: (_) => VolunteerSlotsPage(
+                  volunteerId: widget.userId,
+                  volunteerName: _name,
+                ),
+              ),
+            ),
+          )
+        else
+          PillButton(
+            'Request support',
+            icon: Icons.volunteer_activism_outlined,
+            busy: _requesting,
+            expand: true,
+            onPressed: _requesting ? null : _requestSupport,
           ),
-        ),
       ],
     ];
   }
