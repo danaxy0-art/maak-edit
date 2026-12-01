@@ -253,10 +253,14 @@ class SupabaseService {
       setupIncomplete = true;
     }
     final pending = reviews.where((r) => r['status'] == 'pending').toList();
+    final prompt = await conditionsUpdatePrompt();
     return {
       'profile_complete': row != null,
       'setup_incomplete': setupIncomplete,
       'condition_reviews': reviews,
+      // An admin deleted the member's only condition: ask them to choose
+      // again (20261130120000_condition_management.sql).
+      'conditions_prompt': prompt,
       'other_name': pending.isEmpty ? '' : pending.first['submitted_name'],
       'conditions': names,
       'ai_matching_consent': row?['ai_matching_consent'] == true,
@@ -363,6 +367,62 @@ class SupabaseService {
     );
   }
 
+  /// The member's "please update your conditions" state, set when an admin
+  /// deleted the only condition they had: {removed_condition_name}, or null.
+  /// Null too on a database without the column (nothing to prompt).
+  static Future<Map<String, dynamic>?> conditionsUpdatePrompt() async {
+    try {
+      final row = await client
+          .from('profiles')
+          .select('conditions_update_required,removed_condition_name')
+          .eq('id', userId)
+          .maybeSingle();
+      if (row == null || row['conditions_update_required'] != true) {
+        return null;
+      }
+      return Map<String, dynamic>.from(row);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Admin: how many members have a condition, how many have it as their
+  /// only one, and how many articles are about it.
+  static Future<Map<String, dynamic>> conditionUsage(String id) async =>
+      Map<String, dynamic>.from(
+        await client.rpc(
+              'admin_condition_usage',
+              params: {'p_condition_id': id},
+            )
+            as Map,
+      );
+
+  /// Admin: deletes a condition. Members who had it are notified; those left
+  /// with none are asked to choose again. Returns {notified, prompted}.
+  static Future<Map<String, dynamic>> deleteCondition(String id) async =>
+      Map<String, dynamic>.from(
+        await client.rpc(
+              'admin_delete_maak_condition',
+              params: {'p_condition_id': id},
+            )
+            as Map,
+      );
+
+  /// Whether an admin already rejected this "Other" condition name (for
+  /// anyone). Only true/false comes back. False when it cannot be checked
+  /// (offline, or a database without 20261201090000): the save still checks.
+  static Future<bool> conditionWasRejected(String name) async {
+    try {
+      final result = await client.rpc(
+        'maak_condition_was_rejected',
+        params: {'p_name': name},
+      );
+      return result == true;
+    } catch (_) {
+      return false;
+    }
+  }
+
   static Future<String> checkConditionName(String id) async {
     try {
       final response = await client.functions.invoke(
@@ -373,11 +433,10 @@ class SupabaseService {
         return 'AI check could not complete. Manual review is still available.';
       }
       final data = Map<String, dynamic>.from(response.data as Map);
-      if (data['state'] == 'health') {
-        return 'AI check completed: the name appears health-related. You still decide whether to accept or link it.';
-      }
-      if (data['state'] == 'warning') {
-        return 'AI check completed: please review this name carefully. No decision was made automatically.';
+      if (data['state'] == 'health' || data['state'] == 'warning') {
+        return data['source_kind'] == 'page'
+            ? 'AI check done. The summary and the MedlinePlus page are on the request.'
+            : 'AI check done. No MedlinePlus page matched, so a MedlinePlus search link is on the request.';
       }
       return data['notice'] as String? ??
           'AI could not determine the name. Please review it manually.';
@@ -475,7 +534,10 @@ class SupabaseService {
     var query = client.from('chronic_conditions').select();
     if (activeOnly) query = query.eq('is_active', true);
     final rows = await query.order('sort_order').order('name');
-    return List<Map<String, dynamic>>.from(rows);
+    // The hidden "Not specified" placeholder is never listed or chosen.
+    return List<Map<String, dynamic>>.from(
+      rows,
+    ).where((c) => c['is_placeholder'] != true).toList();
   }
 
   static Future<void> saveCondition({

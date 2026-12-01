@@ -8,6 +8,7 @@ import 'support.dart';
 import 'matching_page.dart';
 import '../patient/health_library_page.dart' show ArticleDetailsPage;
 import 'sessions.dart' show SessionsPage;
+import 'profile.dart' show ProfilePage;
 
 class NotificationBell extends StatefulWidget {
   const NotificationBell({super.key});
@@ -113,6 +114,16 @@ class _NotificationsPageState extends State<NotificationsPage> {
             MaterialPageRoute(builder: (_) => SessionsPage(role: role!)),
           );
         }
+      } else if (n['kind'] == 'condition_removed') {
+        // An admin removed one of the member's conditions: open their
+        // profile, where the conditions can be updated.
+        final role = await SupabaseService.getMyRole();
+        if (mounted && role != null) {
+          Navigator.push(
+            context,
+            MaterialPageRoute(builder: (_) => ProfilePage(role: role)),
+          );
+        }
       } else if (n['kind'] == 'match') {
         Navigator.push(
           context,
@@ -211,6 +222,8 @@ class _NotificationsPageState extends State<NotificationsPage> {
                   ? Icons.event_outlined
                   : n['kind'] == 'voice_call_missed'
                   ? Icons.phone_missed_outlined
+                  : n['kind'] == 'condition_removed'
+                  ? Icons.medical_information_outlined
                   : Icons.notifications_outlined,
               color: AppColors.primaryNavy,
             ),

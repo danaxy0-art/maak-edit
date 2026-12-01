@@ -199,9 +199,17 @@ class _MemberProfilePageState extends State<MemberProfilePage> {
             style: MaakText.greeting.copyWith(fontSize: 28),
           ),
           const SizedBox(height: MaakSpace.sm),
-          RoleChip(_isVolunteer ? 'Volunteer' : 'Help seeker'),
+          // An approved volunteer: the badge picture sits to the left of the
+          // "Volunteer" chip, with the rating below.
           if (_isVolunteer && p['approved'] == true)
-            VolunteerStatsLine(volunteerId: widget.userId, center: true),
+            VolunteerStatsLine(
+              volunteerId: widget.userId,
+              center: true,
+              top: 0,
+              roleChip: const RoleChip('Volunteer'),
+            )
+          else
+            RoleChip(_isVolunteer ? 'Volunteer' : 'Help seeker'),
           if (since != null) ...[
             const SizedBox(height: MaakSpace.sm),
             Text(

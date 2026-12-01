@@ -74,6 +74,27 @@ class DeviceCalendarGateway implements CalendarGateway {
     return best;
   }
 
+  /// Picks the calendar ahead of the first tap when access was already
+  /// given, so that tap skips listing the phone's calendars. Never asks for
+  /// permission and never throws.
+  Future<void> warmUp() async {
+    if (!isSupported || _target != null) return;
+    try {
+      if (await _plugin.hasPermissions() != CalendarPermissionStatus.granted) {
+        return;
+      }
+      _choose(await _plugin.listCalendars());
+    } catch (_) {
+      // The tap does the full check anyway.
+    }
+  }
+
+  void _choose(List<Calendar> calendars) {
+    final target = pickCalendar(calendars);
+    _target = target?.id;
+    _targetName = target?.name;
+  }
+
   @override
   Future<CalendarAccess> requestAccess() async {
     var status = await _plugin.hasPermissions();
@@ -84,11 +105,11 @@ class DeviceCalendarGateway implements CalendarGateway {
     }
     switch (status) {
       case CalendarPermissionStatus.granted:
-        // A phone with no calendar account cannot store events.
-        final target = pickCalendar(await _plugin.listCalendars());
-        _target = target?.id;
-        _targetName = target?.name;
-        return target != null
+        // The calendar is chosen once per app run (listing every calendar
+        // on the phone is the slow part). It is chosen again if writing to
+        // it ever fails. A phone with no calendar account cannot store events.
+        if (_target == null) _choose(await _plugin.listCalendars());
+        return _target != null
             ? CalendarAccess.granted
             : CalendarAccess.unavailable;
       case CalendarPermissionStatus.restricted:
@@ -105,25 +126,44 @@ class DeviceCalendarGateway implements CalendarGateway {
     SessionCalendarEvent event, {
     required String link,
   }) async {
-    final id = await _plugin.createEvent(
-      calendarId: _target,
+    final String id;
+    try {
+      id = await _plugin.createEvent(
+        calendarId: _target,
       title: SessionCalendarEvent.title,
       // Exact instants; the calendar shows them in the device's time zone.
       startDate: event.startUtc,
       endDate: event.endUtc,
       description: SessionCalendarEvent.notes,
-      // Opaque recovery token (Android: CUSTOM_APP_URI, iOS: event URL).
-      url: link,
-    );
+        // Opaque recovery token (Android: CUSTOM_APP_URI, iOS: event URL).
+        url: link,
+      );
+    } catch (_) {
+      // The chosen calendar may be gone (account removed): choose again
+      // on the next tap.
+      _target = null;
+      _targetName = null;
+      rethrow;
+    }
     // Some Android calendars take a moment to return a new event: wait
     // briefly until it can be read, so the read-back that follows doesn't
     // report a failure for an event that was kept.
     for (var attempt = 0; attempt < readBackAttempts; attempt++) {
       if (attempt > 0) await Future<void>.delayed(readBackDelay);
-      if (await lookup(id) != null) break;
+      final info = await lookup(id);
+      if (info != null) {
+        // The read-back that follows gets this answer instead of reading
+        // the calendar a second time.
+        _justRead = (id, info);
+        break;
+      }
     }
     return id;
   }
+
+  /// The event [create] has just read back, used once by the next [lookup]
+  /// of that same id.
+  (String, CalendarEventInfo)? _justRead;
 
   /// Read-back checks after creating an event, and the wait between them.
   static const readBackAttempts = 4;
@@ -132,6 +172,11 @@ class DeviceCalendarGateway implements CalendarGateway {
 
   @override
   Future<CalendarEventInfo?> lookup(String eventId) async {
+    if (_justRead case (final id, final info) when id == eventId) {
+      _justRead = null;
+      return info;
+    }
+    _justRead = null;
     try {
       final event = await _plugin.getEvent(eventId);
       return event == null

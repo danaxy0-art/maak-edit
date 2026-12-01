@@ -171,7 +171,16 @@ void main() {
         },
       ),
     );
-    expect(find.text('Expert badge'), findsOneWidget);
+    // The badge is its picture only, to the left of "Approved volunteer",
+    // and a little bigger than the chip's 18 px icon.
+    expect(find.text('Expert badge'), findsNothing);
+    final avatar = find.byKey(const ValueKey('badge_avatar_expert'));
+    expect(avatar, findsOneWidget);
+    expect(
+      tester.getRect(avatar).right,
+      lessThan(tester.getRect(find.text('Approved volunteer')).left),
+    );
+    expect(tester.getSize(avatar).width, greaterThan(18));
     expect(find.text(badgeMeaning), findsNothing);
     expect(find.text('Available times'), findsNothing);
     expect(find.text('4 ratings'), findsOneWidget);

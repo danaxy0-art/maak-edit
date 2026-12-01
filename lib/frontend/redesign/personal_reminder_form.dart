@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
 import '../../backend/services/personal_reminder_service.dart';
 import '../../backend/services/personal_reminder_notification_service.dart';
+import '../design/tokens.dart';
+import '../theme/app_theme.dart';
+import 'ui.dart';
 
 class PersonalReminderForm extends StatefulWidget {
   final Map<String, dynamic>? reminder;
@@ -20,8 +23,6 @@ class PersonalReminderForm extends StatefulWidget {
 class _PersonalReminderFormState
     extends State<PersonalReminderForm> {
 
-  static const _accent = Color(0xFFB87580);
-  static const _softPink = Color(0xFFFFF1F3);
 
   final _formKey = GlobalKey<FormState>();
 
@@ -240,16 +241,23 @@ class _PersonalReminderFormState
     }
   }
 
-  // Section label
-  Widget _label(String text) {
+  // Section label. Required fields get a red star, like the registration
+  // form (FieldLabel).
+  Widget _label(String text, {bool requiredField = false}) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 8),
-      child: Text(
-        text,
-        style: const TextStyle(
-          fontSize: 15,
-          fontWeight: FontWeight.w600,
+      child: Text.rich(
+        TextSpan(
+          text: text,
+          children: [
+            if (requiredField)
+              const TextSpan(
+                text: ' *',
+                style: TextStyle(color: AppColors.error),
+              ),
+          ],
         ),
+        style: MaakText.itemTitle,
       ),
     );
   }
@@ -277,12 +285,10 @@ class _PersonalReminderFormState
           vertical: 16,
         ),
         decoration: BoxDecoration(
-          color: selected ? _softPink : Colors.white,
-          borderRadius: BorderRadius.circular(14),
+          color: selected ? MaakColors.selected : MaakColors.surface,
+          borderRadius: BorderRadius.circular(MaakRadius.card),
           border: Border.all(
-            color: selected
-                ? _accent
-                : const Color(0xFFEAD8DC),
+            color: selected ? MaakColors.ink : AppColors.fieldBorder,
             width: selected ? 1.5 : 1,
           ),
         ),
@@ -290,7 +296,7 @@ class _PersonalReminderFormState
           children: [
             Icon(
               icon,
-              color: _accent,
+              color: MaakColors.icon,
               size: 28,
             ),
             const SizedBox(height: 8),
@@ -299,6 +305,7 @@ class _PersonalReminderFormState
               textAlign: TextAlign.center,
               style: TextStyle(
                 fontSize: 12,
+                color: MaakColors.ink,
                 fontWeight: selected
                     ? FontWeight.w600
                     : FontWeight.normal,
@@ -322,24 +329,22 @@ class _PersonalReminderFormState
       child: Container(
         padding: const EdgeInsets.all(14),
         decoration: BoxDecoration(
-          color: Colors.white,
+          color: MaakColors.surface,
           borderRadius: BorderRadius.circular(12),
-          border: Border.all(
-            color: const Color(0xFFEAD8DC),
-          ),
+          border: Border.all(color: AppColors.fieldBorder),
         ),
         child: Row(
           children: [
             Icon(
               icon,
-              color: _accent,
+              color: MaakColors.icon,
               size: 20,
             ),
             const SizedBox(width: 8),
             Expanded(
               child: Text(
                 text,
-                style: const TextStyle(fontSize: 13),
+                style: const TextStyle(fontSize: 14, color: MaakColors.ink),
               ),
             ),
           ],
@@ -348,40 +353,16 @@ class _PersonalReminderFormState
     );
   }
 
-  InputDecoration _decoration(String hint) {
-    return InputDecoration(
-      hintText: hint,
-      filled: true,
-      fillColor: Colors.white,
-      contentPadding: const EdgeInsets.all(14),
-      border: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(12),
-        borderSide: const BorderSide(
-          color: Color(0xFFEAD8DC),
-        ),
-      ),
-      enabledBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(12),
-        borderSide: const BorderSide(
-          color: Color(0xFFEAD8DC),
-        ),
-      ),
-      focusedBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(12),
-        borderSide: const BorderSide(
-          color: _accent,
-          width: 1.5,
-        ),
-      ),
-    );
-  }
+  // Fields use the app's input theme (white, rounded, same borders as the
+  // registration and profile forms).
+  InputDecoration _decoration(String hint) => InputDecoration(hintText: hint);
 
   @override
   Widget build(BuildContext context) {
     final dateText = MaterialLocalizations.of(context)
         .formatMediumDate(_date);
 
-    return Scaffold(
+    return BotanicalScaffold(
       appBar: AppBar(
         title: Text(
           _isEditing ? 'Edit reminder' : 'Add reminder',
@@ -439,7 +420,7 @@ class _PersonalReminderFormState
 
               const SizedBox(height: 24),
 
-              _label('Title *'),
+              _label('Title', requiredField: true),
 
               TextFormField(
                 controller: _titleController,
@@ -473,7 +454,7 @@ class _PersonalReminderFormState
                       crossAxisAlignment:
                       CrossAxisAlignment.start,
                       children: [
-                        _label('Date *'),
+                        _label('Date', requiredField: true),
                         _pickerButton(
                           text: dateText,
                           icon: Icons.calendar_today_outlined,
@@ -488,7 +469,7 @@ class _PersonalReminderFormState
                       crossAxisAlignment:
                       CrossAxisAlignment.start,
                       children: [
-                        _label('Time *'),
+                        _label('Time', requiredField: true),
                         _pickerButton(
                           text: _time.format(context),
                           icon: Icons.access_time,
@@ -602,37 +583,10 @@ class _PersonalReminderFormState
 
               const SizedBox(height: 28),
 
-              SizedBox(
-                height: 52,
-                child: ElevatedButton(
-                  onPressed: _saving ? null : _save,
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: _accent,
-                    foregroundColor: Colors.white,
-                    shape: RoundedRectangleBorder(
-                      borderRadius:
-                      BorderRadius.circular(14),
-                    ),
-                  ),
-                  child: _saving
-                      ? const SizedBox(
-                    width: 22,
-                    height: 22,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2,
-                      color: Colors.white,
-                    ),
-                  )
-                      : Text(
-                    _isEditing
-                        ? 'Save changes'
-                        : 'Save reminder',
-                    style: const TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ),
+              PrimaryButton(
+                _isEditing ? 'Save changes' : 'Save reminder',
+                busy: _saving,
+                onPressed: _save,
               ),
 
               const SizedBox(height: 20),

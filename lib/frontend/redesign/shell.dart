@@ -14,6 +14,7 @@ import 'support.dart';
 import 'matching_page.dart';
 import '../patient/health_library_page.dart' show ArticleDetailsPage;
 import 'sessions.dart' show SessionsPage;
+import 'conditions_update_prompt.dart';
 import 'in_app_banner.dart'; // pop-up banner for new notifications
 
 class AppShell extends StatefulWidget {
@@ -39,7 +40,15 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
     WidgetsBinding.instance.addObserver(this);
     TimeZoneSync.sync();
     PushNotificationService.pendingOpen.addListener(_openPendingPush);
-    WidgetsBinding.instance.addPostFrameCallback((_) => _openPendingPush());
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _openPendingPush();
+      // An admin deleted the member's only condition: ask them to update.
+      final inner = _navigator.currentContext;
+      if (inner != null) {
+        ConditionsUpdatePrompt.showIfNeeded(inner, role: widget.role)
+            .catchError((_) {});
+      }
+    });
   }
 
   @override
@@ -120,6 +129,8 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
       nav.push(
         MaterialPageRoute(builder: (_) => SessionsPage(role: widget.role)),
       );
+    } else if (n['kind'] == 'condition_removed') {
+      _select(3); // Profile, where conditions are updated.
     } else if (n['kind'] == 'match' && widget.role == 'help_seeker') {
       nav.push(MaterialPageRoute(builder: (_) => const MatchingPage()));
     }

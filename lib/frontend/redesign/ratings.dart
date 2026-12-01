@@ -98,12 +98,19 @@ class VolunteerStatsLine extends StatefulWidget {
 
   /// Adds the note that badges reflect participation, not medical expertise.
   final bool explainBadge;
+
+  /// The volunteer's role chip ("Volunteer" / "Approved volunteer"). When
+  /// set, the badge is shown as its picture only ([BadgeAvatar], no text),
+  /// to the left of this chip, with the rating on the line below. The chip
+  /// is shown on its own while the stats load or if they are unavailable.
+  final Widget? roleChip;
   const VolunteerStatsLine({
     super.key,
     required this.volunteerId,
     this.top = MaakSpace.sm,
     this.center = false,
     this.explainBadge = false,
+    this.roleChip,
   });
   @override
   State<VolunteerStatsLine> createState() => _VolunteerStatsLineState();
@@ -187,8 +194,35 @@ class _VolunteerStatsLineState extends State<VolunteerStatsLine> {
     future: _future,
     builder: (context, snapshot) {
       final stats = snapshot.data;
-      if (stats == null) return const SizedBox.shrink();
+      final role = widget.roleChip;
+      if (stats == null) return role ?? const SizedBox.shrink();
       final badge = stats.badge;
+      if (role != null) {
+        return Padding(
+          padding: EdgeInsets.only(top: widget.top),
+          child: Column(
+            crossAxisAlignment: widget.center
+                ? CrossAxisAlignment.center
+                : CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Row(
+                key: const ValueKey('volunteer_role_with_badge'),
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (badge != null) ...[
+                    BadgeAvatar(badge),
+                    const SizedBox(width: MaakSpace.sm),
+                  ],
+                  Flexible(child: role),
+                ],
+              ),
+              const SizedBox(height: MaakSpace.sm),
+              _rating(stats),
+            ],
+          ),
+        );
+      }
       return Padding(
         padding: EdgeInsets.only(top: widget.top),
         child: Column(

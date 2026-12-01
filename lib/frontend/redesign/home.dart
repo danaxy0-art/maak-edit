@@ -17,6 +17,7 @@ import 'navigation.dart';
 import 'support.dart';
 import 'feedback.dart';
 import 'personal_reminders.dart';
+import 'badges.dart';
 
 class HomePage extends StatefulWidget {
   final String role;
@@ -101,7 +102,12 @@ class _HomePageState extends State<HomePage> {
       _greeting(),
       const SizedBox(height: MaakSpace.xl),
       _hero(),
-      if (volunteer) ...[const SizedBox(height: MaakSpace.lg), _activity(s)],
+      if (volunteer) ...[
+        const SizedBox(height: MaakSpace.lg),
+        const HomeBadgeCard(),
+        const SizedBox(height: MaakSpace.lg),
+        _activity(s),
+      ],
       const SectionHeader('Quick actions'),
       for (final (i, action) in _actions().indexed) ...[
         if (i > 0) const SizedBox(height: MaakSpace.sm),
@@ -147,6 +153,10 @@ class _HomePageState extends State<HomePage> {
             ],
           ),
         ),
+        if (volunteer) ...[
+          const SizedBox(height: MaakSpace.xl),
+          const HomeBadgeCard(),
+        ],
         const SectionHeader('Quick actions', top: MaakSpace.xxxl),
         IntrinsicHeight(
           child: Row(
@@ -250,15 +260,14 @@ class _HomePageState extends State<HomePage> {
     ),
     // === END ADDED BY RAZAN ===
 
-    // === Personal Health Planner ===
-    if (widget.role == 'help_seeker')
-      ActionRow(
-        icon: Icons.calendar_month_outlined,
-        title: 'My health planner',
-        subtitle: 'Personal appointments and reminders',
-        stacked: stacked,
-        onTap: () => _push(const PersonalRemindersPage()),
-      ),
+    // === Personal Health Planner (help seekers and volunteers) ===
+    ActionRow(
+      icon: Icons.calendar_month_outlined,
+      title: 'My health planner',
+      subtitle: 'Personal appointments and reminders',
+      stacked: stacked,
+      onTap: () => _push(const PersonalRemindersPage()),
+    ),
     // === End Personal Health Planner ===
 
     ActionRow(

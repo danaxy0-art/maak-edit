@@ -7,6 +7,7 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:maak_app/frontend/design/components.dart';
 import 'package:maak_app/frontend/redesign/sessions.dart';
 
 import 'helpers/screen_harness.dart';
@@ -222,11 +223,16 @@ void main() {
     await tester.runAsync(() => signIn('Rana'));
     await pumpScreen(tester, const SessionsPage(role: 'volunteer'));
     expect(find.text('My available times'), findsOneWidget);
+    expect(find.text('Add a time slot'), findsNothing); // only on My available times
     expect(find.text('Accept'), findsOneWidget); // only Layla's pending one
     expect(find.text('Decline'), findsOneWidget);
     expect(find.text('Awaiting response'), findsOneWidget);
     expect(find.text('Confirmed'), findsOneWidget);
+    // Opens on Upcoming: the declined request is under Canceled.
+    expect(find.text('Declined'), findsNothing);
+    await _tap(tester, find.byKey(const ValueKey('session_filter_canceled')));
     expect(find.text('Declined'), findsOneWidget);
+    await _tap(tester, find.byKey(const ValueKey('session_filter_all')));
     // Pending request: Accept/Decline only. Confirmed session: Reschedule + Cancel.
     expect(find.text('Reschedule'), findsNWidgets(1));
     expect(find.text('Cancel'), findsNWidgets(1));
@@ -279,7 +285,10 @@ void main() {
     await pumpScreen(tester, const SessionsPage(role: 'help_seeker'));
     expect(find.text('My available times'), findsNothing); // volunteers only
     expect(find.text('Accept'), findsNothing);
-    expect(find.text('Canceled'), findsOneWidget);
+    // Upcoming by default; the canceled session shows under All / Canceled.
+    expect(find.text('Canceled by the other person.'), findsNothing);
+    await _tap(tester, find.byKey(const ValueKey('session_filter_all')));
+    expect(find.widgetWithText(StatusPill, 'Canceled'), findsOneWidget);
     expect(find.text('Canceled by the other person.'), findsOneWidget);
     await _shot(tester, 'seeker_sessions');
     await _tap(tester, find.text('Cancel').first);

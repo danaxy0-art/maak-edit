@@ -42,7 +42,7 @@ class _ArticlesAdminPageState extends State<ArticlesAdminPage> {
     }
   }
 
-  void _reload() => setState(() => _future = _fetch());
+  void _reload() => setState(() { _future = _fetch(); });
 
   Future<void> _pullToRefresh() async {
     _reload();

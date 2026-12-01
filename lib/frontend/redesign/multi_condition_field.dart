@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../../backend/validation/other_condition_policy.dart';
@@ -5,6 +7,7 @@ import '../../backend/validation/other_condition_policy.dart';
 import '../../backend/services/supabase_service.dart';
 import 'app_text_field.dart';
 import 'feedback.dart';
+import '../theme/app_theme.dart';
 import 'ui.dart';
 
 class MultiConditionField extends StatefulWidget {
@@ -28,8 +31,16 @@ class _MultiConditionFieldState extends State<MultiConditionField> {
   Map<String, List<String>> _optionAliases = {};
   final _fallback = TextEditingController();
   TextEditingController get _other => widget.otherController ?? _fallback;
+  List<Map<String, dynamic>> _options = const [];
+
+  // Names an admin already rejected (normalized, lower case) -> answer.
+  final Map<String, bool> _rejected = {};
+  Timer? _rejectedCheck;
+
   @override
   void dispose() {
+    _rejectedCheck?.cancel();
+    _other.removeListener(_onOtherChanged);
     _fallback.dispose();
     super.dispose();
   }
@@ -37,7 +48,37 @@ class _MultiConditionFieldState extends State<MultiConditionField> {
   @override
   void initState() {
     super.initState();
-    _future = SupabaseService.getConditions();
+    _future = SupabaseService.getConditions().then((rows) {
+      _options = rows;
+      return rows;
+    });
+    _other.addListener(_onOtherChanged);
+  }
+
+  static String _key(String text) =>
+      normalizeOtherCondition(text).toLowerCase();
+
+  bool _isRejected(String? text) => _rejected[_key(text ?? '')] == true;
+
+  /// Asks the server, shortly after typing stops, whether an admin already
+  /// rejected this name. Listed names and invalid text are not checked.
+  void _onOtherChanged() {
+    _rejectedCheck?.cancel();
+    final text = _other.text;
+    final key = _key(text);
+    if (key.isEmpty ||
+        _rejected.containsKey(key) ||
+        validateOtherCondition(text) != null ||
+        listedConditionFor(text, _options) != null) {
+      return;
+    }
+    _rejectedCheck = Timer(const Duration(milliseconds: 400), () async {
+      final rejected = await SupabaseService.conditionWasRejected(text);
+      if (!mounted) return;
+      setState(() {
+        _rejected[key] = rejected;
+      });
+    });
   }
 
   Future<void> _select(
@@ -175,7 +216,7 @@ class _MultiConditionFieldState extends State<MultiConditionField> {
               ValueListenableBuilder<TextEditingValue>(
                 valueListenable: _other,
                 builder: (context, value, child) {
-                  final suggestions = suggestConditions(
+                  final listedAs = listedConditionFor(
                     value.text,
                     snapshot.data!,
                   );
@@ -186,57 +227,76 @@ class _MultiConditionFieldState extends State<MultiConditionField> {
                         controller: _other,
                         enabled: widget.enabled,
                         maxLength: 60,
-                        validator: (v) {
-                          final error = validateOtherCondition(v);
-                          if (error != null) return error;
-                          final q = normalizeOtherCondition(v ?? '')
-                              .toLowerCase();
-                          if (snapshot.data!.any(
-                            (c) =>
-                                c['is_other'] != true &&
-                                c['name'] != 'Other' &&
-                                ([
-                                  c['name'],
-                                  ...List<String>.from(
-                                    c['aliases'] as List? ?? [],
-                                  ),
-                                ].any(
-                                  (n) => n.toString().trim().toLowerCase() == q,
-                                )),
-                          )) {
-                            return 'This condition is already listed. Select it from the suggestions.';
-                          }
-                          return null;
-                        },
+                        // A name already listed (or linked earlier as an
+                        // alias) is not an error: saving adds that condition.
+                        // A name an admin rejected cannot be saved again.
+                        validator: (v) =>
+                            validateOtherCondition(v) ??
+                            (listedConditionFor(v ?? '', snapshot.data!) ==
+                                        null &&
+                                    _isRejected(v)
+                                // Empty: blocks saving and turns the border
+                                // red; the red note above explains why.
+                                ? ''
+                                : null),
                         decoration: const InputDecoration(
                           hintText: 'Type a condition name',
                         ),
                       ),
-                      for (final option in suggestions)
-                        ListTile(
-                          contentPadding: EdgeInsets.zero,
-                          leading: const Icon(Icons.search),
-                          title: Text(option['name'] as String),
-                          subtitle: const Text(
-                            'Choose this existing condition',
+                      if (listedAs != null)
+                        Padding(
+                          key: const ValueKey('other_condition_listed_hint'),
+                          padding: const EdgeInsets.only(top: 6, bottom: 4),
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Icon(Icons.check_circle_outline, size: 18),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  normalizeOtherCondition(value.text)
+                                              .toLowerCase() ==
+                                          listedAs.toLowerCase()
+                                      ? '$listedAs is already in our list. It will be added to your conditions when you save.'
+                                      : '"${normalizeOtherCondition(value.text)}" is listed as $listedAs. $listedAs will be added to your conditions when you save.',
+                                  style: const TextStyle(fontSize: 13),
+                                ),
+                              ),
+                            ],
                           ),
-                          onTap: !widget.enabled
-                              ? null
-                              : () {
-                                  final selected = widget.values.toSet()
-                                    ..remove('Other')
-                                    ..add(option['name'] as String);
-                                  _other.clear();
-                                  field.didChange(selected.toList());
-                                  widget.onChanged(selected.toList());
-                                },
+                        ),
+                      // Same layout as the "is listed as" hint, in red.
+                      if (listedAs == null && _isRejected(value.text))
+                        Padding(
+                          key: const ValueKey('other_condition_rejected_hint'),
+                          padding: const EdgeInsets.only(top: 6, bottom: 4),
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Icon(
+                                Icons.cancel_outlined,
+                                size: 18,
+                                color: AppColors.error,
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  '"${normalizeOtherCondition(value.text)}" was reviewed before and was not approved by an admin. Choose a condition from the list or type a different name.',
+                                  style: const TextStyle(
+                                    fontSize: 13,
+                                    color: AppColors.error,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
                     ],
                   );
                 },
               ),
               const Text(
-                'Pending admin review. Your account remains available. This text is not used for matching. An optional admin AI check may examine the name only.',
+                'Your "Other" condition is pending admin review. If an admin approves it, it will be added to your conditions.',
                 style: TextStyle(fontSize: 12),
               ),
             ],

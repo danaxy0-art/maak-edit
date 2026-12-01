@@ -36,7 +36,10 @@ class FakePlugin implements DeviceCalendar {
   }
 
   @override
-  Future<List<Calendar>> listCalendars() async => calendars;
+  Future<List<Calendar>> listCalendars() async {
+    calls.add('calendars');
+    return calendars;
+  }
 
   @override
   Future<String> createEvent({
@@ -242,6 +245,27 @@ void main() {
       expect(await gateway.requestAccess(), CalendarAccess.unavailable);
     });
 
+    test('the calendar is chosen once, then reused (faster taps)', () async {
+      plugin.status = CalendarPermissionStatus.granted;
+      expect(await gateway.requestAccess(), CalendarAccess.granted);
+      expect(await gateway.requestAccess(), CalendarAccess.granted);
+      expect(plugin.calls.where((c) => c == 'calendars'), hasLength(1));
+      expect(gateway.calendarName, 'Personal');
+    });
+
+    test('warm-up chooses it ahead only when access was already given',
+        () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
+      await gateway.warmUp(); // not asked yet: nothing, and no prompt
+      expect(plugin.calls, ['has']);
+      plugin.status = CalendarPermissionStatus.granted;
+      await gateway.warmUp();
+      expect(gateway.calendarName, 'Personal');
+      plugin.calls.clear();
+      expect(await gateway.requestAccess(), CalendarAccess.granted);
+      expect(plugin.calls, ['has'], reason: 'no listing on the tap');
+    });
+
     test('checking an event without access never prompts', () async {
       expect(await gateway.lookupWithoutPrompt('evt-1'), isNull);
       expect(plugin.calls, ['has']);
@@ -376,7 +400,12 @@ void main() {
       expect(await gateway.create(event, link: link), 'evt-1');
       expect(plugin.calls.where((c) => c == 'create'), hasLength(1));
       expect(plugin.calls.where((c) => c == 'get'), hasLength(3));
+      // The read-back right after reuses that answer: no fourth read.
       expect(await gateway.lookup('evt-1'), isNotNull);
+      expect(plugin.calls.where((c) => c == 'get'), hasLength(3));
+      // Later lookups read the calendar again.
+      expect(await gateway.lookup('evt-1'), isNotNull);
+      expect(plugin.calls.where((c) => c == 'get'), hasLength(4));
     });
 
     test('created with neutral text, the exact instant, no time zone, and only '

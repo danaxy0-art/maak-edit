@@ -35,3 +35,30 @@ List<Map<String, dynamic>> suggestConditions(
       .take(6)
       .toList();
 }
+
+/// The listed condition a typed "Other" name already means (its name or an
+/// alias, such as a name an admin linked before), or null. Saving the
+/// profile adds that condition instead of a new review request.
+String? listedConditionFor(
+  String query,
+  List<Map<String, dynamic>> options,
+) {
+  final q = normalizeOtherCondition(query).toLowerCase();
+  if (q.isEmpty) return null;
+  for (final c in options) {
+    if (c['is_other'] == true ||
+        c['name'] == 'Other' ||
+        c['is_active'] != true ||
+        c['is_placeholder'] == true) {
+      continue;
+    }
+    final names = [
+      c['name'],
+      ...List<String>.from(c['aliases'] as List? ?? []),
+    ];
+    if (names.any((n) => normalizeOtherCondition('$n').toLowerCase() == q)) {
+      return c['name'] as String;
+    }
+  }
+  return null;
+}

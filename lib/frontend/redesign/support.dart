@@ -512,36 +512,38 @@ class _VolunteerDetailPageState extends State<VolunteerDetailPage> {
           textAlign: TextAlign.center,
           style: MaakText.greeting.copyWith(fontSize: 28),
         ),
+        // The badge picture to the left of the "Approved volunteer" chip,
+        // with the rating below.
         VolunteerStatsLine(
           volunteerId: widget.volunteer['user_id'] as String?,
           center: true,
-        ),
-        const SizedBox(height: MaakSpace.md),
-        Container(
-          padding: const EdgeInsetsDirectional.fromSTEB(10, 6, 12, 6),
-          decoration: BoxDecoration(
-            color: const Color(0xCCFFFFFF),
-            borderRadius: BorderRadius.circular(MaakRadius.pill),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const Icon(
-                Icons.verified_user_outlined,
-                size: 15,
-                color: MaakColors.ink,
-              ),
-              const SizedBox(width: 6),
-              Flexible(
-                child: Text(
-                  'Approved volunteer',
-                  style: MaakText.caption.copyWith(
-                    color: MaakColors.ink,
-                    fontWeight: FontWeight.w600,
+          top: MaakSpace.md,
+          roleChip: Container(
+            padding: const EdgeInsetsDirectional.fromSTEB(10, 6, 12, 6),
+            decoration: BoxDecoration(
+              color: const Color(0xCCFFFFFF),
+              borderRadius: BorderRadius.circular(MaakRadius.pill),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(
+                  Icons.verified_user_outlined,
+                  size: 15,
+                  color: MaakColors.ink,
+                ),
+                const SizedBox(width: 6),
+                Flexible(
+                  child: Text(
+                    'Approved volunteer',
+                    style: MaakText.caption.copyWith(
+                      color: MaakColors.ink,
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ],

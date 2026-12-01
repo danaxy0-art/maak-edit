@@ -9,6 +9,7 @@
 // through the "ADDED BY RAZAN" methods in supabase_service.dart.
 import 'dart:async';
 
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 
 import '../../backend/services/supabase_service.dart';
@@ -82,6 +83,11 @@ class _LoadList extends StatefulWidget {
   item;
   final String emptyTitle, emptyText;
   final Widget Function(VoidCallback reload)? header;
+
+  /// Filters and orders the loaded rows for display (Sessions page filter).
+  /// Changing it does not reload anything.
+  final List<Map<String, dynamic>> Function(List<Map<String, dynamic>> rows)?
+  view;
   const _LoadList({
     required this.title,
     required this.load,
@@ -89,6 +95,7 @@ class _LoadList extends StatefulWidget {
     required this.emptyTitle,
     required this.emptyText,
     this.header,
+    this.view,
   });
   @override
   State<_LoadList> createState() => _LoadListState();
@@ -135,7 +142,7 @@ class _LoadListState extends State<_LoadList> with WidgetsBindingObserver {
     _refreshing = true;
     try {
       final rows = await widget.load();
-      if (mounted) setState(() => _future = Future.value(rows));
+      if (mounted) setState(() { _future = Future.value(rows); });
     } catch (_) {
       // Keep the current list.
     } finally {
@@ -167,7 +174,9 @@ class _LoadListState extends State<_LoadList> with WidgetsBindingObserver {
           if (!snapshot.hasData) {
             return const Center(child: CircularProgressIndicator());
           }
-          final rows = snapshot.data!;
+          final rows = widget.view == null
+              ? snapshot.data!
+              : widget.view!(snapshot.data!);
           return RefreshIndicator(
             onRefresh: () async {
               _reload();
@@ -339,11 +348,7 @@ class AvailabilityPage extends StatelessWidget {
       lastDate: now.add(const Duration(days: 90)),
     );
     if (date == null || !context.mounted) return;
-    final time = await showTimePicker(
-      context: context,
-      helpText: 'Choose the start time',
-      initialTime: const TimeOfDay(hour: 18, minute: 0),
-    );
+    final time = await _pickStartTime(context, date);
     if (time == null || !context.mounted) return;
     final minutes = await showDialog<int>(
       context: context,
@@ -380,6 +385,112 @@ class AvailabilityPage extends StatelessWidget {
     } catch (e) {
       if (context.mounted) showAppError(context, e);
     }
+  }
+
+  /// Start time for a new slot on [day]. Opens at the current time, and says
+  /// straight away when the chosen time has already passed (the same rule
+  /// as the database: the start must be later than now), with Next disabled,
+  /// instead of only telling the volunteer after they confirm.
+  static Future<TimeOfDay?> _pickStartTime(BuildContext context, DateTime day) {
+    final now = DateTime.now();
+    var picked = DateTime(day.year, day.month, day.day, now.hour, now.minute);
+    return showDialog<TimeOfDay>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setDialogState) {
+          final past = !picked.isAfter(DateTime.now());
+          return AlertDialog(
+            title: const Text('Choose the start time'),
+            contentPadding: const EdgeInsets.fromLTRB(24, 12, 24, 24),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(_dayText(day), style: MaakText.caption),
+                const SizedBox(height: 8),
+                SizedBox(
+                  height: 180,
+                  child: CupertinoTheme(
+                    data: const CupertinoThemeData(
+                      textTheme: CupertinoTextThemeData(
+                        dateTimePickerTextStyle: TextStyle(
+                          fontSize: 21,
+                          color: MaakColors.ink,
+                        ),
+                      ),
+                    ),
+                    child: CupertinoDatePicker(
+                      key: const ValueKey('slot_start_time_picker'),
+                      mode: CupertinoDatePickerMode.time,
+                      initialDateTime: picked,
+                      onDateTimeChanged: (t) => setDialogState(
+                        () => picked = DateTime(
+                          day.year,
+                          day.month,
+                          day.day,
+                          t.hour,
+                          t.minute,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                // Space kept for the message, so the dialog doesn't jump.
+                SizedBox(
+                  height: 40,
+                  child: past
+                      ? const Row(
+                          key: ValueKey('slot_time_past_message'),
+                          children: [
+                            Icon(
+                              Icons.error_outline,
+                              size: 18,
+                              color: MaakColors.error,
+                            ),
+                            SizedBox(width: 6),
+                            Expanded(
+                              child: Text(
+                                'This time has already passed. Choose a later time.',
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  color: MaakColors.error,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                          ],
+                        )
+                      : null,
+                ),
+                Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton(
+                        onPressed: () => Navigator.pop(dialogContext),
+                        child: const Text('Cancel', maxLines: 1),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: FilledButton(
+                        key: const ValueKey('slot_time_next'),
+                        onPressed: past
+                            ? null
+                            : () => Navigator.pop(
+                                dialogContext,
+                                TimeOfDay.fromDateTime(picked),
+                              ),
+                        child: const Text('Next', maxLines: 1),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          );
+        },
+      ),
+    );
   }
 
   Future<void> _remove(
@@ -590,44 +701,135 @@ class VolunteerSlotsPage extends StatelessWidget {
 // =============================================================================
 // Both roles: my sessions (accept / reject, reschedule, cancel)
 // =============================================================================
-class SessionsPage extends StatelessWidget {
+/// Which sessions the Sessions page lists.
+enum SessionFilter { all, upcoming, canceled, completed }
+
+class SessionsPage extends StatefulWidget {
   final String role;
   const SessionsPage({super.key, required this.role});
 
-  bool get _volunteer => role == 'volunteer';
+  /// Upcoming: waiting for an answer, confirmed, or happening now, and not
+  /// over yet. Canceled: canceled or declined. Completed: took place.
+  /// Expired requests (never answered) show under All only.
+  static bool matches(Map<String, dynamic> s, SessionFilter filter) {
+    final status = '${s['display_status']}';
+    return switch (filter) {
+      SessionFilter.all => true,
+      SessionFilter.upcoming =>
+        (status == 'pending' ||
+            status == 'accepted' ||
+            status == 'in_progress') &&
+            _local(s['ends_at']).isAfter(DateTime.now()),
+      SessionFilter.canceled => status == 'canceled' || status == 'rejected',
+      SessionFilter.completed => status == 'completed',
+    };
+  }
+
+  /// Upcoming sessions first, nearest at the top; then past ones, most
+  /// recent first.
+  static List<Map<String, dynamic>> ordered(
+    List<Map<String, dynamic>> rows,
+  ) {
+    final now = DateTime.now();
+    bool ahead(Map<String, dynamic> s) => _local(s['ends_at']).isAfter(now);
+    final upcoming = rows.where(ahead).toList()
+      ..sort((a, b) => _local(a['starts_at']).compareTo(_local(b['starts_at'])));
+    final past = rows.where((s) => !ahead(s)).toList()
+      ..sort((a, b) => _local(b['starts_at']).compareTo(_local(a['starts_at'])));
+    return [...upcoming, ...past];
+  }
+
+  @override
+  State<SessionsPage> createState() => _SessionsPageState();
+}
+
+class _SessionsPageState extends State<SessionsPage> {
+  SessionFilter _filter = SessionFilter.upcoming;
+
+  bool get _volunteer => widget.role == 'volunteer';
+
+  static const _labels = {
+    SessionFilter.all: 'All',
+    SessionFilter.upcoming: 'Upcoming',
+    SessionFilter.canceled: 'Canceled',
+    SessionFilter.completed: 'Completed',
+  };
+
+  (String, String) get _empty => switch (_filter) {
+    SessionFilter.upcoming => (
+      'No upcoming sessions',
+      _volunteer
+          ? 'New session requests and confirmed sessions will appear here.'
+          : 'Open a volunteer\'s profile and choose an available time to request a session.',
+    ),
+    SessionFilter.canceled => (
+      'No canceled sessions',
+      'Canceled and declined sessions will appear here.',
+    ),
+    SessionFilter.completed => (
+      'No completed sessions',
+      'Sessions that have taken place will appear here.',
+    ),
+    SessionFilter.all => (
+      'No sessions yet',
+      _volunteer
+          ? 'Session requests from help seekers will appear here.'
+          : 'Open a volunteer\'s profile and choose an available time to request a session.',
+    ),
+  };
 
   @override
   Widget build(BuildContext context) => _LoadList(
     title: 'Sessions',
     load: SupabaseService.getMySessions,
-    emptyTitle: 'No sessions yet',
-    emptyText: _volunteer
-        ? 'Session requests from help seekers will appear here.'
-        : 'Open a volunteer\'s profile and choose an available time to request a session.',
-    header: (_) => _volunteer
-        ? Padding(
-            padding: const EdgeInsets.only(bottom: 14),
-            // ADDED BY RAZAN: one tap on + starts adding a time slot.
-            child: Column(
-              children: [
-                PillButton(
-                  'Add a time slot',
-                  icon: Icons.add,
-                  expand: true,
-                  onPressed: () => AvailabilityPage._add(context, () {}),
+    emptyTitle: _empty.$1,
+    emptyText: _empty.$2,
+    view: (rows) => SessionsPage.ordered(
+      rows.where((s) => SessionsPage.matches(s, _filter)).toList(),
+    ),
+    header: (_) => Padding(
+      padding: const EdgeInsets.only(bottom: 14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (_volunteer)
+            // A full-width outlined button, not a text link.
+            Padding(
+              padding: const EdgeInsets.only(bottom: 14),
+              child: OutlinedButton.icon(
+                key: const ValueKey('my_available_times_button'),
+                style: OutlinedButton.styleFrom(
+                  minimumSize: const Size.fromHeight(48),
                 ),
-                TextButton.icon(
-                  icon: const Icon(Icons.event_available_outlined),
-                  label: const Text('My available times'),
-                  onPressed: () => Navigator.push(
-                    context,
-                    MaterialPageRoute(builder: (_) => const AvailabilityPage()),
+                icon: const Icon(Icons.event_available_outlined),
+                label: const Text('My available times'),
+                onPressed: () => Navigator.push(
+                  context,
+                  MaterialPageRoute(builder: (_) => const AvailabilityPage()),
+                ),
+              ),
+            ),
+          SegmentedButton<SessionFilter>(
+            key: const ValueKey('session_filter'),
+            showSelectedIcon: false,
+            segments: [
+              for (final entry in _labels.entries)
+                ButtonSegment(
+                  value: entry.key,
+                  label: FittedBox(
+                    key: ValueKey('session_filter_${entry.key.name}'),
+                    fit: BoxFit.scaleDown,
+                    child: Text(entry.value, maxLines: 1),
                   ),
                 ),
-              ],
-            ),
-          )
-        : const SizedBox.shrink(),
+            ],
+            selected: {_filter},
+            onSelectionChanged: (value) =>
+                setState(() => _filter = value.first),
+          ),
+        ],
+      ),
+    ),
     item: (context, session, reload) =>
         _SessionCard(session: session, reload: reload),
   );

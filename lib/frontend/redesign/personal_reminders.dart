@@ -3,7 +3,11 @@ import 'package:timezone/timezone.dart' as tz;
 import 'package:timezone/data/latest.dart' as tz_data;
 import '../../backend/services/personal_reminder_service.dart';
 import '../../backend/services/personal_reminder_notification_service.dart';
+import '../design/components.dart';
+import '../design/tokens.dart';
+import '../theme/app_theme.dart';
 import 'personal_reminder_form.dart';
+import 'ui.dart';
 
 class PersonalRemindersPage extends StatefulWidget {
   const PersonalRemindersPage({super.key});
@@ -16,9 +20,10 @@ class PersonalRemindersPage extends StatefulWidget {
 class _PersonalRemindersPageState
     extends State<PersonalRemindersPage> {
 
-  static const _accent = Color(0xFFB87580);
-  static const _softPink = Color(0xFFFFF1F3);
-  static const _border = Color(0xFFEAD8DC);
+  // App colours (design/tokens.dart), like the rest of the app.
+  static const _accent = MaakColors.ink;
+  static const _softPink = MaakColors.blush;
+  static const _dot = MaakColors.coralDeep; // a reminder on the calendar
 
   late Future<List<Map<String, dynamic>>> _future;
 
@@ -208,7 +213,9 @@ class _PersonalRemindersPageState
                       selectedScope == option[0]
                           ? Icons.radio_button_checked
                           : Icons.radio_button_unchecked,
-                      color: selectedScope == option[0] ? _accent : Colors.grey,
+                      color: selectedScope == option[0]
+                          ? MaakColors.ink
+                          : MaakColors.muted,
                     ),
                     title: Text(option[1]),
                     subtitle: Text(option[2]),
@@ -223,15 +230,37 @@ class _PersonalRemindersPageState
             'This reminder and its personal notes '
                 'will be permanently deleted.',
           ),
+          // Same layout as the app's other confirmations: Cancel and the
+          // red action side by side on one line.
+          actionsPadding: const EdgeInsets.fromLTRB(24, 0, 24, 20),
           actions: [
-            TextButton(
-              onPressed: () => Navigator.of(dialogContext).pop(),
-              child: const Text('Cancel'),
-            ),
-            TextButton(
-              onPressed: () => Navigator.of(dialogContext).pop(selectedScope),
-              style: TextButton.styleFrom(foregroundColor: Colors.red),
-              child: const Text('Delete'),
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton(
+                    onPressed: () => Navigator.of(dialogContext).pop(),
+                    child: const FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text('Cancel', maxLines: 1),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: FilledButton(
+                    key: const ValueKey('reminder_delete_confirm'),
+                    onPressed: () =>
+                        Navigator.of(dialogContext).pop(selectedScope),
+                    style: FilledButton.styleFrom(
+                      backgroundColor: AppColors.error,
+                    ),
+                    child: const FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text('Delete', maxLines: 1),
+                    ),
+                  ),
+                ),
+              ],
             ),
           ],
         ),
@@ -370,111 +399,66 @@ class _PersonalRemindersPageState
     return '$dateText · $timeText';
   }
 
-  // Upcoming / Completed filter
-  Widget _filterButton({
-    required String label,
-    required bool completed,
-  }) {
-    final selected = _showCompleted == completed;
-
-    return Expanded(
-      child: InkWell(
-        borderRadius: BorderRadius.circular(12),
-        onTap: () {
-          setState(() {
-            _showCompleted = completed;
-          });
-        },
-        child: Container(
-          padding: const EdgeInsets.symmetric(
-            vertical: 13,
-          ),
-          decoration: BoxDecoration(
-            color: selected ? _accent : Colors.white,
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(
-              color: selected ? _accent : _border,
+  // Two-option switch in the app's filter style (segmented, black when
+  // selected), used for List / Calendar and Upcoming / Completed.
+  Widget _segments<T>({
+    required Key key,
+    required Map<T, (String, IconData?)> options,
+    required T selected,
+    required ValueChanged<T> onChanged,
+  }) => SizedBox(
+    width: double.infinity,
+    child: SegmentedButton<T>(
+      key: key,
+      showSelectedIcon: false,
+      segments: [
+        for (final entry in options.entries)
+          ButtonSegment(
+            value: entry.key,
+            icon: entry.value.$2 == null ? null : Icon(entry.value.$2),
+            label: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(entry.value.$1, maxLines: 1),
             ),
           ),
-          child: Text(
-            label,
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              color: selected
-                  ? Colors.white
-                  : const Color(0xFF66575B),
-              fontWeight: FontWeight.w600,
-              fontSize: 13,
-            ),
-          ),
-        ),
-      ),
-    );
-  }
+      ],
+      selected: {selected},
+      onSelectionChanged: (value) => onChanged(value.first),
+    ),
+  );
 
   // Empty state
   Widget _emptyState() {
     return Padding(
-      padding: const EdgeInsets.symmetric(
-        vertical: 42,
-        horizontal: 16,
-      ),
+      padding: const EdgeInsets.symmetric(vertical: 26, horizontal: 8),
       child: Column(
         children: [
-          Container(
-            width: 88,
-            height: 88,
-            decoration: const BoxDecoration(
-              color: _softPink,
-              shape: BoxShape.circle,
-            ),
-            child: Icon(
-              _showCompleted
-                  ? Icons.task_alt
-                  : Icons.event_note_outlined,
-              color: _accent,
-              size: 42,
-            ),
+          IconBadge(
+            _showCompleted ? Icons.task_alt : Icons.event_note_outlined,
+            size: 64,
           ),
-
-          const SizedBox(height: 18),
-
+          const SizedBox(height: 16),
           Text(
-            _showCompleted
-                ? 'No completed reminders'
-                : 'No reminders yet',
-            style: const TextStyle(
-              fontSize: 18,
-              fontWeight: FontWeight.w600,
-            ),
+            _showCompleted ? 'No completed reminders' : 'No reminders yet',
+            textAlign: TextAlign.center,
+            style: MaakText.itemTitle.copyWith(fontSize: 17),
           ),
-
           const SizedBox(height: 8),
-
           Text(
             _showCompleted
                 ? 'Your completed reminders will appear here.'
                 : 'Add your first appointment or medication '
-                'reminder to stay organized.',
+                      'reminder to stay organized.',
             textAlign: TextAlign.center,
-            style: const TextStyle(
-              color: Colors.grey,
-              height: 1.5,
-              fontSize: 13,
-            ),
+            style: MaakText.body,
           ),
-
           if (!_showCompleted) ...[
-            const SizedBox(height: 22),
-
-            OutlinedButton.icon(
+            const SizedBox(height: 18),
+            PillButton(
+              'Add your first reminder',
+              icon: Icons.add,
+              outlined: true,
               onPressed: _busy ? null : () => _openForm(),
-              icon: const Icon(Icons.add),
-              label: const Text('Add your first reminder'),
-              style: OutlinedButton.styleFrom(
-                foregroundColor: _accent,
-                side: const BorderSide(color: _accent),
-              ),
             ),
           ],
         ],
@@ -507,33 +491,17 @@ class _PersonalRemindersPageState
     final overdue =
         !completed && scheduledAt.isBefore(DateTime.now());
 
-    return Container(
-      margin: const EdgeInsets.only(bottom: 12),
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: _border),
-      ),
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: SoftCard(
+      flat: completed,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Container(
-                width: 46,
-                height: 46,
-                decoration: BoxDecoration(
-                  color: _softPink,
-                  borderRadius: BorderRadius.circular(13),
-                ),
-                child: Icon(
-                  _typeIcon(type),
-                  color: _accent,
-                  size: 24,
-                ),
-              ),
+              IconBadge(_typeIcon(type), size: 46),
 
               const SizedBox(width: 12),
 
@@ -544,9 +512,7 @@ class _PersonalRemindersPageState
                   children: [
                     Text(
                       _typeLabel(type),
-                      style: const TextStyle(
-                        color: _accent,
-                        fontSize: 11,
+                      style: MaakText.caption.copyWith(
                         fontWeight: FontWeight.w600,
                       ),
                     ),
@@ -555,9 +521,8 @@ class _PersonalRemindersPageState
 
                     Text(
                       reminder['title'] as String,
-                      style: TextStyle(
+                      style: MaakText.itemTitle.copyWith(
                         fontSize: 16,
-                        fontWeight: FontWeight.w600,
                         decoration: completed
                             ? TextDecoration.lineThrough
                             : null,
@@ -568,10 +533,7 @@ class _PersonalRemindersPageState
 
                     Text(
                       _dateTimeLabel(scheduledAt),
-                      style: const TextStyle(
-                        color: Colors.grey,
-                        fontSize: 12,
-                      ),
+                      style: MaakText.caption,
                     ),
                   ],
                 ),
@@ -596,7 +558,7 @@ class _PersonalRemindersPageState
                     value: 'delete',
                     child: Text(
                       'Delete',
-                      style: TextStyle(color: Colors.red),
+                      style: TextStyle(color: AppColors.error),
                     ),
                   ),
                 ],
@@ -606,13 +568,10 @@ class _PersonalRemindersPageState
 
           if (overdue) ...[
             const SizedBox(height: 10),
-            const Text(
-              'Overdue',
-              style: TextStyle(
-                color: Colors.redAccent,
-                fontSize: 12,
-                fontWeight: FontWeight.w600,
-              ),
+            const StatusPill(
+              label: 'Overdue',
+              icon: Icons.schedule,
+              color: Color(0xFFFAC9C9),
             ),
           ],
 
@@ -661,7 +620,7 @@ class _PersonalRemindersPageState
             const Text(
               'Notes & questions',
               style: TextStyle(
-                color: _accent,
+                color: MaakColors.ink,
                 fontWeight: FontWeight.w600,
                 fontSize: 13,
               ),
@@ -669,16 +628,10 @@ class _PersonalRemindersPageState
 
             const SizedBox(height: 8),
 
-            Text(
-              notes,
-              style: const TextStyle(
-                fontSize: 13,
-                height: 1.5,
-              ),
-            ),
+            Text(notes, style: MaakText.body.copyWith(fontSize: 13)),
           ],
 
-          const Divider(height: 26),
+          const Divider(height: 26, color: MaakColors.border),
 
           InkWell(
             onTap: _busy || recurringHistory
@@ -695,9 +648,7 @@ class _PersonalRemindersPageState
                     completed
                         ? Icons.check_circle
                         : Icons.radio_button_unchecked,
-                    color: completed
-                        ? Colors.green
-                        : _accent,
+                    color: completed ? MaakColors.success : MaakColors.icon,
                     size: 22,
                   ),
 
@@ -708,9 +659,7 @@ class _PersonalRemindersPageState
                         ? (recurringHistory ? 'Completed' : 'Completed · Mark as incomplete')
                         : 'Mark as completed',
                     style: TextStyle(
-                      color: completed
-                          ? Colors.green
-                          : _accent,
+                      color: completed ? MaakColors.success : MaakColors.ink,
                       fontWeight: FontWeight.w600,
                       fontSize: 13,
                     ),
@@ -721,25 +670,18 @@ class _PersonalRemindersPageState
           ),
         ],
       ),
+      ),
     );
   }
 
-  Widget _viewToggle() => Row(
-    children: [
-      for (final calendar in [false, true]) ...[
-        if (calendar) const SizedBox(width: 10),
-        Expanded(child: OutlinedButton.icon(
-          onPressed: () => setState(() => _calendarView = calendar),
-          style: OutlinedButton.styleFrom(
-            backgroundColor: _calendarView == calendar ? _accent : Colors.white,
-            foregroundColor: _calendarView == calendar ? Colors.white : _accent,
-            side: const BorderSide(color: _accent),
-          ),
-          icon: Icon(calendar ? Icons.calendar_month : Icons.view_list),
-          label: Text(calendar ? 'Calendar' : 'List'),
-        )),
-      ],
-    ],
+  Widget _viewToggle() => _segments<bool>(
+    key: const ValueKey('planner_view'),
+    options: const {
+      false: ('List', Icons.view_list),
+      true: ('Calendar', Icons.calendar_month),
+    },
+    selected: _calendarView,
+    onChanged: (calendar) => setState(() => _calendarView = calendar),
   );
 
   void _changeMonth(int delta) {
@@ -806,19 +748,17 @@ class _PersonalRemindersPageState
     final cells = ((offset + count + 6) ~/ 7) * 7;
     final l10n = MaterialLocalizations.of(context);
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Container(
+      SoftCard(
         padding: const EdgeInsets.all(10),
-        decoration: BoxDecoration(color: Colors.white,
-            borderRadius: BorderRadius.circular(18), border: Border.all(color: _border)),
         child: Column(children: [
           Row(children: [
             IconButton(tooltip: 'Previous month', onPressed: () => _changeMonth(-1), icon: const Icon(Icons.chevron_left)),
             Expanded(child: Text(l10n.formatMonthYear(_month), textAlign: TextAlign.center,
-                style: const TextStyle(fontWeight: FontWeight.w700))),
+                style: MaakText.itemTitle)),
             IconButton(tooltip: 'Next month', onPressed: () => _changeMonth(1), icon: const Icon(Icons.chevron_right)),
           ]),
           Row(children: [for (final day in const ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'])
-            Expanded(child: Text(day, textAlign: TextAlign.center, style: const TextStyle(fontSize: 11, color: Colors.grey)))]),
+            Expanded(child: Text(day, textAlign: TextAlign.center, style: MaakText.caption.copyWith(fontSize: 11)))]),
           const SizedBox(height: 8),
           for (int week = 0; week < cells ~/ 7; week++)
             Row(children: [for (int col = 0; col < 7; col++)
@@ -827,15 +767,15 @@ class _PersonalRemindersPageState
             _selectedDay = DateUtils.dateOnly(DateTime.now());
             _month = DateTime(_selectedDay.year, _selectedDay.month);
           }), child: const Text('Today')),
-          const Text('Pink: reminder · Green: completed · Grey: future occurrence',
-              textAlign: TextAlign.center, style: TextStyle(fontSize: 11, color: Colors.grey)),
+          Text('Pink: reminder · Green: completed · Grey: future occurrence',
+              textAlign: TextAlign.center, style: MaakText.caption.copyWith(fontSize: 11)),
         ]),
       ),
       const SizedBox(height: 20),
-      Text(l10n.formatFullDate(_selectedDay), style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+      Text(l10n.formatFullDate(_selectedDay), style: MaakText.section),
       const SizedBox(height: 12),
       if (selected.isEmpty) const Padding(padding: EdgeInsets.symmetric(vertical: 20),
-          child: Center(child: Text('No reminders on this day'))),
+          child: Center(child: Text('No reminders on this day', style: MaakText.body))),
       for (final event in selected)
         if (event['_projected'] == true) _projectedCard(event) else _reminderCard(event),
     ]);
@@ -851,14 +791,14 @@ class _PersonalRemindersPageState
       child: InkWell(onTap: () => setState(() => _selectedDay = date),
         borderRadius: BorderRadius.circular(10),
         child: Container(height: 44, margin: const EdgeInsets.all(1),
-          decoration: BoxDecoration(color: selected ? _accent : today ? _softPink : null,
+          decoration: BoxDecoration(color: selected ? MaakColors.button : today ? _softPink : null,
               borderRadius: BorderRadius.circular(10)),
           child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-            Text('$day', style: TextStyle(color: selected ? Colors.white : null,
+            Text('$day', style: TextStyle(color: selected ? Colors.white : MaakColors.ink,
                 fontWeight: today || selected ? FontWeight.bold : FontWeight.normal)),
             Row(mainAxisAlignment: MainAxisAlignment.center, children: [
               for (final color in <Color>{
-                for (final event in events) event['_projected'] == true ? Colors.grey : event['is_completed'] == true ? Colors.green : _accent,
+                for (final event in events) event['_projected'] == true ? MaakColors.muted : event['is_completed'] == true ? MaakColors.success : _dot,
               }) Container(width: 5, height: 5, margin: const EdgeInsets.symmetric(horizontal: 1),
                   decoration: BoxDecoration(color: selected ? Colors.white : color, shape: BoxShape.circle)),
             ]),
@@ -868,18 +808,27 @@ class _PersonalRemindersPageState
     );
   }
 
-  Widget _projectedCard(Map<String, dynamic> event) => Card(
-    child: ListTile(
-      leading: Icon(_typeIcon(event['type'] as String), color: _accent),
-      title: Text(event['title'] as String),
-      subtitle: Text('${_dateTimeLabel(DateTime.parse(event['scheduled_at'].toString()).toLocal())} · ${_repeatLabel(event['repeat_type'] as String)}\nFuture occurrence · Preview only'),
-      trailing: const Icon(Icons.repeat, color: Colors.grey),
+  Widget _projectedCard(Map<String, dynamic> event) => Padding(
+    padding: const EdgeInsets.only(bottom: 12),
+    child: SoftCard(
+      flat: true,
+      color: MaakColors.warmWhite,
+      padding: EdgeInsets.zero,
+      child: ListTile(
+        leading: IconBadge(_typeIcon(event['type'] as String)),
+        title: Text(event['title'] as String, style: MaakText.itemTitle),
+        subtitle: Text(
+          '${_dateTimeLabel(DateTime.parse(event['scheduled_at'].toString()).toLocal())} · ${_repeatLabel(event['repeat_type'] as String)}\nFuture occurrence · Preview only',
+          style: MaakText.caption,
+        ),
+        trailing: const Icon(Icons.repeat, color: MaakColors.muted),
+      ),
     ),
   );
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
+    return BotanicalScaffold(
       appBar: AppBar(
         title: const Text('My health planner'),
         actions: [
@@ -889,14 +838,6 @@ class _PersonalRemindersPageState
             icon: const Icon(Icons.refresh),
           ),
         ],
-      ),
-
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: _busy ? null : () => _openForm(),
-        backgroundColor: _accent,
-        foregroundColor: Colors.white,
-        icon: const Icon(Icons.add),
-        label: const Text('Add reminder'),
       ),
 
       body: SafeArea(
@@ -912,51 +853,48 @@ class _PersonalRemindersPageState
                 children: [
                   const Text(
                     'Your health, your schedule',
-                    style: TextStyle(
-                      fontSize: 24,
-                      fontWeight: FontWeight.w700,
-                    ),
+                    style: MaakText.pageTitle,
                   ),
 
-                  const SizedBox(height: 8),
+                  const SizedBox(height: 6),
 
                   const Text(
                     'Keep track of your personal appointments '
                         'and health reminders.',
-                    style: TextStyle(
-                      fontSize: 13,
-                      height: 1.5,
-                      color: Colors.grey,
-                    ),
+                    style: MaakText.body,
                   ),
 
-                  const SizedBox(height: 20),
+                  const SizedBox(height: 16),
+
+                  // Same full-width black button as "Add a time slot".
+                  PillButton(
+                    'Add reminder',
+                    key: const ValueKey('planner_add_reminder'),
+                    icon: Icons.add,
+                    expand: true,
+                    onPressed: _busy ? null : () => _openForm(),
+                  ),
+
+                  const SizedBox(height: 12),
 
                   _viewToggle(),
                   if (!_calendarView) const SizedBox(height: 10),
-                  if (!_calendarView) Row(
-                    children: [
-                      _filterButton(
-                        label: 'Upcoming',
-                        completed: false,
-                      ),
-
-                      const SizedBox(width: 10),
-
-                      _filterButton(
-                        label: 'Completed',
-                        completed: true,
-                      ),
-                    ],
-                  ),
+                  if (!_calendarView)
+                    _segments<bool>(
+                      key: const ValueKey('planner_filter'),
+                      options: const {
+                        false: ('Upcoming', null),
+                        true: ('Completed', null),
+                      },
+                      selected: _showCompleted,
+                      onChanged: (completed) =>
+                          setState(() => _showCompleted = completed),
+                    ),
                 ],
               ),
             ),
 
-            if (_busy)
-              const LinearProgressIndicator(
-                color: _accent,
-              ),
+            if (_busy) const LinearProgressIndicator(minHeight: 2),
 
             Expanded(
               child: FutureBuilder<
@@ -966,21 +904,15 @@ class _PersonalRemindersPageState
                   if (snapshot.connectionState ==
                       ConnectionState.waiting) {
                     return const Center(
-                      child: CircularProgressIndicator(
-                        color: _accent,
-                      ),
+                      child: CircularProgressIndicator(),
                     );
                   }
 
                   if (snapshot.hasError) {
-                    return Center(
-                      child: TextButton.icon(
-                        onPressed: _refresh,
-                        icon: const Icon(Icons.refresh),
-                        label: const Text(
-                          'Could not load reminders. Retry',
-                        ),
-                      ),
+                    return EmptyState(
+                      'Could not load reminders',
+                      'Check your connection and try again.',
+                      retry: _refresh,
                     );
                   }
 
@@ -994,12 +926,11 @@ class _PersonalRemindersPageState
 
                   return RefreshIndicator(
                     onRefresh: _refresh,
-                    color: _accent,
                     child: ListView(
                       physics:
                       const AlwaysScrollableScrollPhysics(),
                       padding: const EdgeInsets.fromLTRB(
-                        20, 4, 20, 100,
+                        20, 4, 20, 32,
                       ),
                       children: [
                         if (_calendarView)

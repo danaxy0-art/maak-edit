@@ -721,7 +721,7 @@ class _VoiceCallHistoryPageState extends State<VoiceCallHistoryPage> {
       title: const Text('Voice call history'),
       actions: [
         IconButton(
-          onPressed: () => setState(() => future = load()),
+          onPressed: () => setState(() { future = load(); }),
           icon: const Icon(Icons.refresh),
         ),
       ],
@@ -732,7 +732,7 @@ class _VoiceCallHistoryPageState extends State<VoiceCallHistoryPage> {
         if (s.hasError) {
           return Center(
             child: TextButton(
-              onPressed: () => setState(() => future = load()),
+              onPressed: () => setState(() { future = load(); }),
               child: const Text('Could not load calls. Retry'),
             ),
           );
@@ -781,9 +781,87 @@ class AdminVoiceCallIssuesPage extends StatefulWidget {
       _AdminVoiceCallIssuesPageState();
 }
 
+/// Status of a voice call report: label and colours of its badge.
+/// Open (needs review) orange, Resolved green, Dismissed grey. "Reviewing" is
+/// no longer offered: older reports with it are shown as Open.
+({String label, Color background, Color text}) voiceIssueStatusStyle(
+  String? status,
+) => switch (status) {
+  'open' || 'reviewing' => (
+    label: 'Open',
+    background: const Color(0xFFFFEBD6),
+    text: const Color(0xFF8A4300),
+  ),
+  'resolved' => (
+    label: 'Resolved',
+    background: const Color(0xFFDDF2E5),
+    text: MaakColors.success,
+  ),
+  'dismissed' => (
+    label: 'Dismissed',
+    background: MaakColors.pending,
+    text: MaakColors.muted,
+  ),
+  _ => (
+    label: 'Unknown',
+    background: MaakColors.pending,
+    text: MaakColors.muted,
+  ),
+};
+
+/// Small colour-coded status badge for a voice call report.
+class VoiceIssueStatusBadge extends StatelessWidget {
+  final String? status;
+  const VoiceIssueStatusBadge(this.status, {super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final style = voiceIssueStatusStyle(status);
+    return Container(
+      key: ValueKey('voice_issue_status_${status ?? 'unknown'}'),
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
+      decoration: BoxDecoration(
+        color: style.background,
+        borderRadius: BorderRadius.circular(MaakRadius.pill),
+      ),
+      child: Text(
+        style.label,
+        style: TextStyle(
+          fontSize: 11,
+          fontWeight: FontWeight.w600,
+          color: style.text,
+        ),
+      ),
+    );
+  }
+}
+
+/// "28 Nov 2026 · 10:12 AM" in the device's time zone.
+String readableDateTime(Object? value) {
+  final parsed = DateTime.tryParse('${value ?? ''}');
+  if (parsed == null) return '';
+  final d = parsed.toLocal();
+  const months = [
+    'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+    'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+  ];
+  final hour = d.hour % 12 == 0 ? 12 : d.hour % 12;
+  final minute = d.minute.toString().padLeft(2, '0');
+  return '${d.day} ${months[d.month - 1]} ${d.year} · '
+      '$hour:$minute ${d.hour < 12 ? 'AM' : 'PM'}';
+}
+
 class _AdminVoiceCallIssuesPageState extends State<AdminVoiceCallIssuesPage> {
   late Future<List<Map<String, dynamic>>> future;
-  String filter = 'all';
+  // Open reports first: they are the ones that need action.
+  String filter = 'open';
+
+  static const _filters = ['all', 'open', 'resolved', 'dismissed'];
+
+  /// Older "reviewing" reports count as Open.
+  static String _status(Map<String, dynamic> r) =>
+      r['status'] == 'reviewing' ? 'open' : '${r['status']}';
+
   @override
   void initState() {
     super.initState();
@@ -800,7 +878,7 @@ class _AdminVoiceCallIssuesPageState extends State<AdminVoiceCallIssuesPage> {
       context: context,
       builder: (_) => _ReviewVoiceDialog(issue: issue),
     );
-    if (mounted) setState(() => future = load());
+    if (mounted) setState(() { future = load(); });
   }
 
   @override
@@ -811,20 +889,116 @@ class _AdminVoiceCallIssuesPageState extends State<AdminVoiceCallIssuesPage> {
           body: _body(),
         );
 
+  /// Same segmented filter as the message reports tab, with counts.
+  Widget _filterBar(List<Map<String, dynamic>> all) {
+    int count(String f) =>
+        all.where((r) => f == 'all' || _status(r) == f).length;
+    return SizedBox(
+      width: double.infinity,
+      child: SegmentedButton<String>(
+        key: const ValueKey('voice_issue_filter'),
+        showSelectedIcon: false,
+        segments: [
+          for (final f in _filters)
+            ButtonSegment(
+              value: f,
+              label: FittedBox(
+                key: ValueKey('voice_issue_filter_$f'),
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  '${f == 'all' ? 'All' : voiceIssueStatusStyle(f).label} (${count(f)})',
+                  maxLines: 1,
+                ),
+              ),
+            ),
+        ],
+        selected: {filter},
+        onSelectionChanged: (value) => setState(() => filter = value.first),
+      ),
+    );
+  }
+
+  Widget _issueCard(Map<String, dynamic> r) {
+    final note = (r['admin_note'] as String? ?? '').trim();
+    final description = (r['description'] as String? ?? '').trim();
+    return SoftCard(
+      key: ValueKey('voice_issue_${r['id']}'),
+      onTap: () => review(r),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const IconBadge(Icons.phone_in_talk_outlined, size: 40),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text(
+                  '${r['category'] ?? 'Other'}',
+                  style: MaakText.itemTitle,
+                ),
+              ),
+              const SizedBox(width: 8),
+              VoiceIssueStatusBadge(r['status'] as String?),
+            ],
+          ),
+          if (description.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            Text(
+              description,
+              style: MaakText.body.copyWith(color: MaakColors.ink),
+            ),
+          ],
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              const Icon(Icons.schedule, size: 15, color: MaakColors.muted),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  'Reported ${readableDateTime(r['created_at'])}',
+                  style: MaakText.caption,
+                ),
+              ),
+              const Icon(Icons.chevron_right, color: MaakColors.muted),
+            ],
+          ),
+          if (note.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: MaakColors.fill,
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Text(
+                'Admin note: $note',
+                style: MaakText.caption.copyWith(color: MaakColors.ink),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
   Widget _body() => FutureBuilder<List<Map<String, dynamic>>>(
     future: future,
     builder: (context, s) {
       if (s.hasError) {
         return Center(
           child: TextButton(
-            onPressed: () => setState(() => future = load()),
+            onPressed: () => setState(() { future = load(); }),
             child: const Text('Could not load issues. Retry'),
           ),
         );
       }
       if (!s.hasData) return const Center(child: CircularProgressIndicator());
       final all = s.data!;
-      final rows = all.where((r) => filter == 'all' || r['status'] == filter);
+      final rows = all
+          .where((r) => filter == 'all' || _status(r) == filter)
+          .toList();
+      final open = all.where((r) => r['status'] == 'open').length;
       return ListView(
         padding: const EdgeInsets.all(16),
         children: [
@@ -832,60 +1006,43 @@ class _AdminVoiceCallIssuesPageState extends State<AdminVoiceCallIssuesPage> {
             children: [
               Expanded(
                 child: Text(
-                  '${all.where((r) => r['status'] == 'open').length} call reports need review',
+                  open == 1
+                      ? '1 call report needs review'
+                      : '$open call reports need review',
+                  style: MaakText.body,
                 ),
               ),
               IconButton(
                 tooltip: 'Refresh call reports',
-                onPressed: () => setState(() => future = load()),
+                onPressed: () => setState(() { future = load(); }),
                 icon: const Icon(Icons.refresh),
               ),
             ],
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 4),
           const Text(
             'Recurring problems in loaded reports',
-            style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
+            style: MaakText.section,
           ),
           const SizedBox(height: 12),
           _ProblemStats(reports: all),
+          const SizedBox(height: 20),
+          _filterBar(all),
           const SizedBox(height: 16),
-          DropdownButton<String>(
-            value: filter,
-            items: [
-              'all',
-              'open',
-              'reviewing',
-              'resolved',
-              'dismissed',
-            ].map((v) => DropdownMenuItem(value: v, child: Text(v))).toList(),
-            onChanged: (v) => setState(() => filter = v!),
-          ),
           if (rows.isEmpty)
             const Padding(
               padding: EdgeInsets.all(24),
-              child: Text('No issues in this category.'),
-            ),
-          ...rows.map(
-            (r) => Card(
-              child: ListTile(
-                leading: const CircleAvatar(
-                  backgroundColor: Color(0xFFFAD8D2),
-                  child: Icon(
-                    Icons.phone_in_talk_outlined,
-                    color: Color(0xFF9B535C),
-                  ),
-                ),
-                title: Text('${r["category"]} · ${r["status"]}'),
-                subtitle: Text(
-                  '${r["description"]}\nCall: ${r["call_id"]}\nReported: ${r["created_at"]}${r["admin_note"] == null ? "" : "\nAdmin note: ${r["admin_note"]}"}',
-                ),
-                isThreeLine: true,
-                onTap: () => review(r),
-                trailing: const Icon(Icons.chevron_right),
+              child: Text(
+                'No reports in this category.',
+                textAlign: TextAlign.center,
+                style: MaakText.body,
               ),
             ),
-          ),
+          for (final r in rows)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 14),
+              child: _issueCard(r),
+            ),
         ],
       );
     },
@@ -901,13 +1058,18 @@ class _ReviewVoiceDialog extends StatefulWidget {
 
 class _ReviewVoiceDialogState extends State<_ReviewVoiceDialog> {
   final note = TextEditingController();
-  String status = 'reviewing';
+  late String status;
   bool busy = false;
   String? error;
+
+  static const _choices = ['resolved', 'dismissed'];
+
   @override
   void initState() {
     super.initState();
     note.text = widget.issue['admin_note'] as String? ?? '';
+    final current = widget.issue['status'] as String?;
+    status = _choices.contains(current) ? current! : 'resolved';
   }
 
   @override
@@ -943,45 +1105,95 @@ class _ReviewVoiceDialogState extends State<_ReviewVoiceDialog> {
   }
 
   @override
-  Widget build(BuildContext context) => AlertDialog(
-    title: const Text('Review technical issue'),
-    content: SingleChildScrollView(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text(widget.issue['description'] as String),
-          DropdownButtonFormField<String>(
-            initialValue: status,
-            items: [
-              'reviewing',
-              'resolved',
-              'dismissed',
-            ].map((v) => DropdownMenuItem(value: v, child: Text(v))).toList(),
-            onChanged: busy ? null : (v) => setState(() => status = v!),
-          ),
-          TextField(
-            controller: note,
-            maxLength: 2000,
-            maxLines: 3,
-            enabled: !busy,
-            decoration: const InputDecoration(labelText: 'Admin review note'),
-          ),
-          if (error != null)
-            Text(error!, style: const TextStyle(color: Colors.red)),
-        ],
+  Widget build(BuildContext context) {
+    final issue = widget.issue;
+    return AlertDialog(
+      title: const Text('Review technical issue'),
+      contentPadding: const EdgeInsets.fromLTRB(24, 12, 24, 24),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    '${issue['category'] ?? 'Other'}',
+                    style: MaakText.itemTitle,
+                  ),
+                ),
+                VoiceIssueStatusBadge(issue['status'] as String?),
+              ],
+            ),
+            const SizedBox(height: 6),
+            Text(
+              'Reported ${readableDateTime(issue['created_at'])}',
+              style: MaakText.caption,
+            ),
+            const SizedBox(height: 16),
+            Text(
+              '${issue['description'] ?? ''}',
+              style: MaakText.body.copyWith(color: MaakColors.ink),
+            ),
+            const SizedBox(height: 20),
+            DropdownButtonFormField<String>(
+              key: const ValueKey('voice_issue_review_status'),
+              initialValue: status,
+              decoration: const InputDecoration(labelText: 'Status'),
+              items: [
+                for (final v in _choices)
+                  DropdownMenuItem(
+                    value: v,
+                    child: Text(voiceIssueStatusStyle(v).label),
+                  ),
+              ],
+              onChanged: busy ? null : (v) => setState(() => status = v!),
+            ),
+            const SizedBox(height: 16),
+            TextField(
+              controller: note,
+              maxLength: 2000,
+              maxLines: 3,
+              enabled: !busy,
+              decoration: const InputDecoration(
+                labelText: 'Admin review note',
+                alignLabelWithHint: true,
+              ),
+            ),
+            if (error != null) ...[
+              const SizedBox(height: 4),
+              Text(error!, style: const TextStyle(color: MaakColors.error)),
+            ],
+            const SizedBox(height: 16),
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton(
+                    onPressed: busy ? null : () => Navigator.pop(context),
+                    child: const FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text('Cancel', maxLines: 1),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: FilledButton(
+                    onPressed: busy ? null : save,
+                    child: const FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text('Save review', maxLines: 1),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
       ),
-    ),
-    actions: [
-      TextButton(
-        onPressed: busy ? null : () => Navigator.pop(context),
-        child: const Text('Cancel'),
-      ),
-      FilledButton(
-        onPressed: busy ? null : save,
-        child: const Text('Save review'),
-      ),
-    ],
-  );
+    );
+  }
 }
 
 /// One equal-size compact tile per problem category, in a fixed grid

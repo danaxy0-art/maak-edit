@@ -4,6 +4,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../design/tokens.dart';
 import '../../backend/services/health_library_service.dart';
 import 'article_comments.dart';
+import 'article_share.dart';
 
 /// Reader-facing Health Library. Members can like, save and comment on
 /// articles; article management belongs to Admin.
@@ -570,6 +571,13 @@ class _HealthLibraryPageState extends State<HealthLibraryPage> {
               Text((article['title'] ?? '').toString(),
                   style: const TextStyle(color: MaakColors.ink,
                       fontSize: 18, fontWeight: FontWeight.w700)),
+              if (articlePublishedLabel(article) case final published?) ...[
+                const SizedBox(height: 4),
+                Text(published,
+                    key: ValueKey('article_published_$id'),
+                    style: const TextStyle(
+                        color: MaakColors.muted, fontSize: 12)),
+              ],
               const SizedBox(height: 7),
               Text((article['summary'] ?? '').toString(),
                   maxLines: 3, overflow: TextOverflow.ellipsis,
@@ -599,7 +607,11 @@ class _HealthLibraryPageState extends State<HealthLibraryPage> {
                 semanticsLabel: comments == null ? 'Comment count unavailable' : '$comments comments',
                 style: const TextStyle(color: MaakColors.muted)),
             const Spacer(),
-            // Save sits on the right, apart from like and comment.
+            // Share and save sit on the right, apart from like and comment.
+            ArticleShareButton(
+              article: article,
+              color: MaakColors.coralDeep,
+            ),
             IconButton(
               tooltip: saved ? 'Remove saved article' : 'Save article',
               onPressed: busy ? null : () => _toggle(article, like: false),
@@ -759,6 +771,11 @@ class _ArticleDetailsPageState extends State<ArticleDetailsPage> {
       Text(_commentCount == null ? '' : '$_commentCount',
           style: const TextStyle(color: MaakColors.muted)),
       const Spacer(),
+      if (_article != null)
+        ArticleShareButton(
+          article: _article!,
+          color: MaakColors.coralDeep,
+        ),
       IconButton(
         tooltip: _saved ? 'Remove saved article' : 'Save article',
         onPressed: enabled ? () => _toggle(like: false) : null,
@@ -846,6 +863,18 @@ class _ArticleDetailsPageState extends State<ArticleDetailsPage> {
                                 fontSize: 26, fontWeight: FontWeight.w700,
                                 color: MaakColors.ink,
                               )),
+                          if (articlePublishedLabel(article) case final published?) ...[
+                            const SizedBox(height: 6),
+                            Row(children: [
+                              const Icon(Icons.calendar_today_outlined,
+                                  size: 15, color: MaakColors.muted),
+                              const SizedBox(width: 6),
+                              Text(published,
+                                  key: const ValueKey('article_details_published'),
+                                  style: const TextStyle(
+                                      color: MaakColors.muted, fontSize: 13)),
+                            ]),
+                          ],
                           const SizedBox(height: 14),
                           Text((article['summary'] ?? '').toString(),
                               style: const TextStyle(

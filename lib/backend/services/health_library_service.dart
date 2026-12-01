@@ -185,6 +185,8 @@ class HealthLibraryService {
     }
   }
 
+  /// Publish date; created_at only for an article that somehow has none
+  /// (20261130110000_article_publish_dates.sql fills those in).
   static DateTime _date(Map<String, dynamic> row) =>
       DateTime.tryParse(
         (row['published_at'] ?? row['created_at'] ?? '').toString(),

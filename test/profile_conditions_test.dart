@@ -95,6 +95,9 @@ void main() {
               ? {'code': 'PGRST205', 'message': 'Table missing'}
               : [];
           if (optionalMissing) status = 404;
+        } else if (path.endsWith('/maak_condition_was_rejected')) {
+          final name = (jsonDecode(request.body) as Map)['p_name'] as String;
+          data = name.trim().toLowerCase() == 'moon sickness';
         } else if (path.endsWith('/chronic_conditions')) {
           data = [
             {
@@ -186,7 +189,7 @@ void main() {
     expect(find.text('Complete my profile'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
-  testWidgets('Other has blur validation and Arabic canonical suggestions', (
+  testWidgets('Other: listed names get a note, rejected names a red note', (
     tester,
   ) async {
     final text = TextEditingController();
@@ -213,11 +216,36 @@ void main() {
     expect(find.text('Enter 3–60 characters.'), findsNothing);
     await tester.enterText(find.byType(TextField), 'سكر');
     await tester.pumpAndSettle();
-    expect(find.text('Choose this existing condition'), findsOneWidget);
-    await tester.tap(find.text('Choose this existing condition'));
+    // No suggestion list: only the "is listed as" note.
+    expect(find.text('Choose this existing condition'), findsNothing);
+    expect(
+      find.byKey(const ValueKey('other_condition_listed_hint')),
+      findsOneWidget,
+    );
+    expect(find.textContaining('is listed as Diabetes'), findsOneWidget);
+
+    // A name an admin rejected before: the same note, in red.
+    await tester.enterText(find.byType(TextField), 'Moon sickness');
+    await tester.pump(const Duration(milliseconds: 500));
     await tester.pumpAndSettle();
-    expect(values, ['Diabetes']);
-    expect(text.text, '');
+    expect(
+      find.byKey(const ValueKey('other_condition_rejected_hint')),
+      findsOneWidget,
+    );
+    expect(find.textContaining('was not approved by an admin'), findsOneWidget);
+
+    // Any other new name: no note, only the review text.
+    await tester.enterText(find.byType(TextField), 'Cloud fever');
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey('other_condition_rejected_hint')),
+      findsNothing,
+    );
+    expect(
+      find.textContaining('is pending admin review. If an admin approves it'),
+      findsOneWidget,
+    );
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox());
     text.dispose();

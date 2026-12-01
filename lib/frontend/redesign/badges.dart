@@ -197,6 +197,124 @@ class BadgeChip extends StatelessWidget {
   }
 }
 
+/// The badge picture alone, no text: a tinted circle with the life-cycle
+/// icon, a little bigger than the one in [BadgeChip]. Shown to the left of
+/// the "Volunteer" chip on a volunteer's profile. Tap it for the same small
+/// message as the chip (how many help seekers the badge takes); screen
+/// readers hear the badge name.
+class BadgeAvatar extends StatelessWidget {
+  final BadgeLevel level;
+  final double size;
+  const BadgeAvatar(this.level, {super.key, this.size = 34});
+  @override
+  Widget build(BuildContext context) => _BadgeRequirementTip(
+    level: level,
+    child: Semantics(
+      label: '${level.label} participation badge',
+      excludeSemantics: true,
+      child: Container(
+        key: ValueKey('badge_avatar_${level.name}'),
+        width: size,
+        height: size,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: _background(level),
+          shape: BoxShape.circle,
+        ),
+        child: BadgeIcon(level, size: size * .72),
+      ),
+    ),
+  );
+}
+
+/// Volunteer home page: the next badge and how many more help seekers it
+/// takes ("Help 3 more help seekers to earn this badge"), with a progress
+/// bar. At the highest badge it says so. Hidden while loading fails quietly:
+/// the home page should not show an error card for this.
+class HomeBadgeCard extends StatefulWidget {
+  /// Test hook; defaults to the server.
+  final Future<BadgeProgress?> Function()? load;
+  const HomeBadgeCard({super.key, this.load});
+  @override
+  State<HomeBadgeCard> createState() => _HomeBadgeCardState();
+}
+
+class _HomeBadgeCardState extends State<HomeBadgeCard> {
+  late final Future<BadgeProgress?> _future =
+      (widget.load ?? VolunteerStatsService.myBadgeProgress)();
+
+  /// "Help 3 more help seekers to earn this badge."
+  static String message(BadgeProgress p) {
+    final nextMin = p.nextMin;
+    if (p.next == null || nextMin == null) {
+      return 'You have earned the highest badge. Thank you for your support.';
+    }
+    final left = (nextMin - p.supported).clamp(1, 1 << 30);
+    return left == 1
+        ? 'Help 1 more help seeker to earn this badge.'
+        : 'Help $left more help seekers to earn this badge.';
+  }
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder<BadgeProgress?>(
+    future: _future,
+    builder: (context, snapshot) {
+      final p = snapshot.data;
+      if (snapshot.hasError || p == null) return const SizedBox.shrink();
+      final level = p.next ?? p.badge ?? BadgeLevel.expert;
+      final toward = p.towardNext;
+      return SoftCard(
+        key: const ValueKey('home_badge_card'),
+        child: Row(
+          children: [
+            _BadgeRequirementTip(
+              level: level,
+              child: Container(
+                width: 52,
+                height: 52,
+                decoration: BoxDecoration(
+                  color: _background(level),
+                  shape: BoxShape.circle,
+                ),
+                alignment: Alignment.center,
+                child: BadgeIcon(level, size: 34),
+              ),
+            ),
+            const SizedBox(width: MaakSpace.md),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    p.next == null
+                        ? '${level.label} badge'
+                        : 'Next: ${level.label} badge',
+                    style: MaakText.itemTitle,
+                  ),
+                  const SizedBox(height: 4),
+                  Text(message(p), style: MaakText.body.copyWith(fontSize: 13)),
+                  if (toward != null) ...[
+                    const SizedBox(height: 10),
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(MaakRadius.pill),
+                      child: LinearProgressIndicator(
+                        value: toward,
+                        minHeight: 6,
+                        color: MaakColors.coralDeep,
+                        backgroundColor: MaakColors.fill,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ],
+        ),
+      );
+    },
+  );
+}
+
 /// The signed-in volunteer's life-cycle stages and progress to the next one,
 /// for their own profile. Shows nothing for other members.
 class MyBadgeProgressCard extends StatefulWidget {

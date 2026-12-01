@@ -117,20 +117,22 @@ void main() {
     );
   });
 
-  testScreen('busy while saving; repeated taps do not create duplicates', (
-    tester,
-  ) async {
+  testScreen('shows "In your calendar" at once while saving; repeated taps '
+      'do not create duplicates', (tester) async {
     calendar.holdCreate = Completer<void>();
     await open(tester, [_row('a', 'accepted')]);
     await tester.ensureVisible(_button);
     await tester.tap(_button);
     await tester.pump();
+    // Immediate: the label changes before the calendar has answered, with
+    // no spinner.
+    expect(find.text('In your calendar'), findsOneWidget);
     expect(
       find.descendant(
         of: _button,
         matching: find.byType(CircularProgressIndicator),
       ),
-      findsOneWidget,
+      findsNothing,
     );
     expect(find.bySemanticsLabel(RegExp('Saving to calendar')), findsOneWidget);
     await tester.tap(_button, warnIfMissed: false);

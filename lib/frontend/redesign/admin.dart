@@ -765,6 +765,90 @@ class _ConditionsAdminPageState extends State<ConditionsAdminPage> {
     }
   }
 
+  /// Deletes a condition after a confirmation that says who is affected.
+  /// Members who had it are notified; those left with no condition are asked
+  /// to choose again; its articles become general articles.
+  Future<void> _delete(Map<String, dynamic> row) async {
+    final id = row['id'] as String?;
+    if (id == null || _saving.contains(id)) return;
+    setState(() => _saving.add(id));
+    try {
+      final usage = await SupabaseService.conditionUsage(id);
+      if (!mounted) return;
+      final members = (usage['members'] as num?)?.toInt() ?? 0;
+      final only = (usage['only_condition'] as num?)?.toInt() ?? 0;
+      final articles = (usage['articles'] as num?)?.toInt() ?? 0;
+      String people(int n) => n == 1 ? '1 member' : '$n members';
+      final effects = [
+        if (members > 0) '${people(members)} will be notified.',
+        if (only > 0)
+          '${people(only)} will be asked to choose their conditions again (it is their only one).',
+        if (articles > 0)
+          articles == 1
+              ? '1 article will become a general article.'
+              : '$articles articles will become general articles.',
+      ];
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          key: const ValueKey('delete_condition_dialog'),
+          title: Text('Delete ${row['name']}?'),
+          content: Text(
+            [
+              'This cannot be undone.',
+              if (effects.isEmpty) 'No member or article uses it.',
+              ...effects,
+            ].join('\n\n'),
+          ),
+          actions: [
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton(
+                    onPressed: () => Navigator.pop(dialogContext, false),
+                    child: const FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text('Cancel', maxLines: 1),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: FilledButton(
+                    key: const ValueKey('delete_condition_confirm'),
+                    style: FilledButton.styleFrom(
+                      backgroundColor: AppColors.error,
+                    ),
+                    onPressed: () => Navigator.pop(dialogContext, true),
+                    child: const FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text('Delete', maxLines: 1),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      );
+      if (confirmed != true || !mounted) return;
+      final result = await SupabaseService.deleteCondition(id);
+      if (!mounted) return;
+      final notified = (result['notified'] as num?)?.toInt() ?? 0;
+      setState(_load);
+      showSuccess(
+        context,
+        notified == 0
+            ? 'Condition deleted.'
+            : 'Condition deleted. ${notified == 1 ? '1 member was' : '$notified members were'} notified.',
+      );
+    } catch (e) {
+      if (mounted) showAppError(context, e);
+    } finally {
+      if (mounted) setState(() => _saving.remove(id));
+    }
+  }
+
   Future<void> _toggle(Map<String, dynamic> row, bool active) async {
     final id = row['id'] as String?;
     if (id == null || id.trim().isEmpty) {
@@ -934,6 +1018,19 @@ class _ConditionsAdminPageState extends State<ConditionsAdminPage> {
                                       : () => _edit(row),
                                   icon: const Icon(
                                     Icons.edit_outlined,
+                                    size: 20,
+                                  ),
+                                ),
+                                IconButton(
+                                  key: ValueKey('delete_condition_${row['id']}'),
+                                  tooltip: 'Delete condition',
+                                  onPressed:
+                                      _saving.contains(row['id']) ||
+                                          row['is_other'] == true
+                                      ? null
+                                      : () => _delete(row),
+                                  icon: const Icon(
+                                    Icons.delete_outline,
                                     size: 20,
                                   ),
                                 ),

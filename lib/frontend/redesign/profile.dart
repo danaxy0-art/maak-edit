@@ -7,6 +7,7 @@ import '../../backend/services/supabase_service.dart';
 import '../../backend/validation/form_policy.dart';
 import '../auth/welcome_screen.dart';
 import '../auth/auth_gate.dart';
+import '../design/tokens.dart';
 import '../theme/app_theme.dart';
 import 'ui.dart';
 import 'ai_consent.dart';
@@ -15,6 +16,7 @@ import 'registration.dart';
 import 'feedback.dart';
 import 'profile_avatar.dart';
 import 'badges.dart'; // Sprint 4: volunteer participation badges
+import 'conditions_update_prompt.dart';
 import 'session_reminder_setting.dart'; // Sprint 4 US6
 
 class ProfilePage extends StatefulWidget {
@@ -37,8 +39,10 @@ class _ProfilePageState extends State<ProfilePage> {
   }
 
   // Load the profile information for the current user.
-  void _load() =>
-      _future = SupabaseService.loadProfileForEdit(role: widget.role);
+  // Block body: setState(_load) must not get the Future back.
+  void _load() {
+    _future = SupabaseService.loadProfileForEdit(role: widget.role);
+  }
 
   // Open the edit profile screen and refresh the profile after saving.
   Future<void> _edit() async {
@@ -363,13 +367,27 @@ class _ProfilePageState extends State<ProfilePage> {
                         }),
                   ),
                 ],
-                for (final review
-                    in (profile['condition_reviews'] as List? ?? []))
+                // An admin deleted the member's only condition.
+                if (profile['conditions_prompt'] case final Map prompt)
                   Padding(
                     padding: const EdgeInsets.only(bottom: 8),
                     child: SurfaceCard(
-                      child: Text(
-                        'Condition: ${review['submitted_name']}\nStatus: ${review['status']}${review['reason'] == null ? '' : '\nReason: ${review['reason']}'}',
+                      key: const ValueKey('conditions_update_card'),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text(
+                            'Please update your conditions',
+                            style: MaakText.cardTitle,
+                          ),
+                          const SizedBox(height: 6),
+                          Text(
+                            ConditionsUpdatePrompt.message(prompt),
+                            style: MaakText.body,
+                          ),
+                          const SizedBox(height: 12),
+                          PrimaryButton('Update conditions', onPressed: _edit),
+                        ],
                       ),
                     ),
                   ),
@@ -488,10 +506,16 @@ class _AccountSettingsPage extends StatelessWidget {
     appBar: AppBar(title: const Text('Account settings')),
     body: ResponsiveBody(
       child: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+        padding: const EdgeInsets.fromLTRB(20, 20, 20, 32),
         children: [
+          _sectionLabel(context, 'ACCOUNT'),
+          const SizedBox(height: 8),
           Card(
             child: ListTile(
+              contentPadding: const EdgeInsets.symmetric(
+                horizontal: 16,
+                vertical: 6,
+              ),
               leading: const Icon(Icons.logout, color: AppColors.primaryNavy),
               title: const Text('Log out'),
               subtitle: const Text('Sign out of your account'),
@@ -500,19 +524,18 @@ class _AccountSettingsPage extends StatelessWidget {
               onTap: () => logout(context),
             ),
           ),
-          // Sprint 4 US6: session reminder opt-out (hidden on the web).
+          // Sprint 4 US6: session reminder opt-out (hidden on the web). It
+          // brings its own NOTIFICATIONS heading and top spacing.
           const SessionReminderSetting(),
-          const SizedBox(height: 20),
-          Text(
-            'ACCOUNT MANAGEMENT',
-            style: Theme.of(context).textTheme.labelMedium?.copyWith(
-              color: AppColors.textMuted,
-              fontWeight: FontWeight.w700,
-            ),
-          ),
-          const SizedBox(height: 6),
+          const SizedBox(height: 24),
+          _sectionLabel(context, 'ACCOUNT MANAGEMENT'),
+          const SizedBox(height: 8),
           Card(
             child: ListTile(
+              contentPadding: const EdgeInsets.symmetric(
+                horizontal: 16,
+                vertical: 6,
+              ),
               leading: const Icon(Icons.delete_outline, color: AppColors.error),
               title: const Text(
                 'Delete account',
@@ -529,6 +552,14 @@ class _AccountSettingsPage extends StatelessWidget {
     ),
   );
 }
+
+Widget _sectionLabel(BuildContext context, String text) => Text(
+  text,
+  style: Theme.of(context).textTheme.labelMedium?.copyWith(
+    color: AppColors.textMuted,
+    fontWeight: FontWeight.w700,
+  ),
+);
 
 /// Displays an item describing data affected by account deletion.
 class _DeleteInfoRow extends StatelessWidget {
@@ -830,14 +861,6 @@ class _EditProfilePageState extends State<EditProfilePage> {
                             otherController: _otherName,
                             enabled: !_busy,
                             onChanged: (v) => setState(() => _conditions = v),
-                          ),
-                          Align(
-                            alignment: Alignment.centerLeft,
-                            child: TextButton.icon(
-                              onPressed: () => showAiMatchingDetails(context),
-                              icon: const Icon(Icons.info_outline, size: 18),
-                              label: const Text('AI matching details'),
-                            ),
                           ),
                           const FieldLabel(
                             'Preferred language',

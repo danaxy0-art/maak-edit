@@ -44,6 +44,11 @@ class _SessionCalendarButtonState extends State<SessionCalendarButton> {
     super.initState();
     _state = _initialState();
     _refresh();
+    // Choose the calendar now (only if access was already given), so a tap
+    // goes straight to writing the event.
+    if (_calendar.gateway case final DeviceCalendarGateway device) {
+      device.warmUp();
+    }
     // US6: a confirmed session appeared on the Sessions screen (for example
     // just accepted): bring the session reminders up to date. Reminders do
     // not depend on the calendar; this widget is only where the screen
@@ -102,10 +107,25 @@ class _SessionCalendarButtonState extends State<SessionCalendarButton> {
 
   Future<void> _tap() async {
     if (_busy) return;
-    setState(() => _busy = true);
+    // Shown at once: the button reads "In your calendar" as soon as it is
+    // tapped, while the event is written in the background (asking for
+    // calendar access the first time, then checking the calendar kept it).
+    // If that does not work out, the button goes back and says why.
+    final before = _state;
+    setState(() {
+      _busy = true;
+      _state = SessionCalendarState.added;
+    });
     final result = await _calendar.add(widget.session);
     if (!mounted) return;
-    setState(() => _busy = false);
+    final kept =
+        result == CalendarAddResult.added ||
+        result == CalendarAddResult.updated ||
+        result == CalendarAddResult.alreadyAdded;
+    setState(() {
+      _busy = false;
+      if (!kept) _state = before;
+    });
     switch (result) {
       case CalendarAddResult.added:
         // Names the calendar, so the member knows where to look (a phone
@@ -179,6 +199,8 @@ class _SessionCalendarButtonState extends State<SessionCalendarButton> {
         mainAxisSize: MainAxisSize.min,
         children: [
           // While busy the button shows the app's spinner; this names it.
+          // No spinner: the label changes at once (see _tap). Screen
+          // readers still hear that the save is in progress.
           Semantics(
             label: _busy ? 'Saving to calendar' : null,
             liveRegion: _busy,
@@ -188,10 +210,10 @@ class _SessionCalendarButtonState extends State<SessionCalendarButton> {
               icon: icon,
               outlined: _state != SessionCalendarState.outdated,
               compact: true,
-              busy: _busy,
               // "In your calendar" stays tappable: it re-checks the calendar
-              // and adds the event again if it was deleted there.
-              onPressed: _busy ? null : _tap,
+              // and adds the event again if it was deleted there. Taps while
+              // a save is running are ignored by _tap.
+              onPressed: _tap,
             ),
           ),
           if (_state == SessionCalendarState.outdated) ...[

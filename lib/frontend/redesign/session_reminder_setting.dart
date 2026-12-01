@@ -111,6 +111,28 @@ class _SessionReminderSettingState extends State<SessionReminderSetting> {
   Widget build(BuildContext context) {
     if (!widget.settings.supported) return const SizedBox.shrink();
     final enabled = _enabled;
+    // Its own section on Account settings: heading and spacing come with it,
+    // so nothing (not even a gap) is left where it is hidden (the web).
+    return Padding(
+      padding: const EdgeInsets.only(top: 24),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            'NOTIFICATIONS',
+            style: Theme.of(context).textTheme.labelMedium?.copyWith(
+              color: AppColors.textMuted,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          const SizedBox(height: 8),
+          _card(context, enabled),
+        ],
+      ),
+    );
+  }
+
+  Widget _card(BuildContext context, bool? enabled) {
     return Card(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,

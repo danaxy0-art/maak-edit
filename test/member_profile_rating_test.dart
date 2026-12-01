@@ -70,6 +70,28 @@ void main() {
     );
   });
 
+  testScreen('the badge is its picture only, left of the Volunteer chip', (
+    tester,
+  ) async {
+    await _open(tester, {
+      '/rpc/get_maak_member_profile': _profile(),
+      '/rpc/maak_volunteer_stats': [_stats()],
+      '/volunteer_badge_levels': [],
+    });
+    expect(find.text('Beginner badge'), findsNothing);
+    final avatar = find.byKey(const ValueKey('badge_avatar_beginner'));
+    expect(avatar, findsOneWidget);
+    final chip = find.text('Volunteer');
+    expect(chip, findsOneWidget);
+    expect(tester.getRect(avatar).right, lessThan(tester.getRect(chip).left));
+    // Same row: the picture is centred on the chip's line.
+    expect(
+      (tester.getCenter(avatar).dy - tester.getCenter(chip).dy).abs(),
+      lessThan(6),
+    );
+    expect(tester.takeException(), isNull);
+  });
+
   testScreen('fewer ratings than needed for an average: the count only', (
     tester,
   ) async {

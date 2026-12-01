@@ -100,7 +100,7 @@ class _AuthGateState extends State<AuthGate> {
             child: EmptyState(
               'Could not load your account',
               friendlyError(s.error!),
-              retry: () => setState(() => _future = _destination()),
+              retry: () => setState(() { _future = _destination(); }),
             ),
           ),
         );

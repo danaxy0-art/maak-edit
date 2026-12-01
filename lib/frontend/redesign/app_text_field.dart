@@ -205,7 +205,9 @@ class _AppTextFieldState extends State<AppTextField> {
             ),
 
             // Error message now sits BELOW the input.
-            if (showError)
+            // An empty message marks the field invalid without a note (the
+            // reason is already shown elsewhere).
+            if (showError && field.errorText!.isNotEmpty)
               FieldErrorNotice(
                 field.errorText!,
                 action: widget.errorAction?.call(field.errorText!),

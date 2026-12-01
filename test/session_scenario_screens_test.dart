@@ -61,6 +61,10 @@ Future<void> _view(
     tester,
     SessionsPage(role: volunteer ? 'volunteer' : 'help_seeker'),
   );
+  // The page opens on Upcoming; these steps include past and canceled
+  // sessions, so show them all.
+  await tester.tap(find.byKey(const ValueKey('session_filter_all')));
+  await settle(tester);
   for (final t in mustShow) {
     expect(find.text(t), findsWidgets, reason: '$file should show "$t"');
   }

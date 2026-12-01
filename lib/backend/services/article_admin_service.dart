@@ -19,8 +19,9 @@ class ArticleAdminService {
   static const sourceNameMax = 120;
   static const urlMax = 2000;
 
-  /// Every article (drafts included), most recently changed first, with
-  /// condition_name, like_count and comment_count.
+  /// Every article (drafts included), with condition_name, like_count and
+  /// comment_count. Published articles first, newest publish date at the
+  /// top, then drafts by last edit (20261130110000_article_publish_dates.sql).
   static Future<List<Map<String, dynamic>>> listArticles() async {
     final rows = await _db.rpc('admin_list_articles');
     return List<dynamic>.from(rows as List)

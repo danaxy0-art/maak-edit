@@ -2,6 +2,7 @@ import 'dart:io';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:http/http.dart' show ClientException;
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../design/components.dart';
@@ -50,7 +51,7 @@ String friendlyError(Object error) {
       return 'Enter a condition name of 3–60 characters, without links or numbers only.';
     }
     if (error.message.contains('condition_already_listed')) {
-      return 'This condition is already listed. Select the existing condition.';
+      return 'This condition is already in the list, so it was added to your conditions.';
     }
     if (error.message.contains('request_changed')) {
       return 'This request has already changed. Refresh the list.';
@@ -119,6 +120,15 @@ String friendlyError(Object error) {
     if (error.message.contains('invalid_conditions')) {
       return 'Select between 1 and 20 conditions.';
     }
+    if (error.message.contains('condition_previously_rejected')) {
+      return 'An admin already reviewed this condition name and did not approve it. Choose a condition from the list or type a different name.';
+    }
+    if (error.message.contains('condition_not_found')) {
+      return 'This condition was already deleted. Refresh the list.';
+    }
+    if (error.message.contains('reserved_condition')) {
+      return 'The Other condition cannot be renamed or deleted.';
+    }
     if (error.message.contains('condition_inactive')) {
       return 'This condition is no longer available. Choose an active condition.';
     }
@@ -151,7 +161,18 @@ String friendlyError(Object error) {
   if (error is ArgumentError) {
     return error.message?.toString() ?? 'Please check your details.';
   }
-  return 'Something went wrong. Please try again.';
+  // On the web a lost connection or a blocked address (DNS) arrives as an
+  // http ClientException ("Failed to fetch"), not a SocketException.
+  if (error is ClientException ||
+      error.toString().contains('Failed to fetch') ||
+      error.toString().contains('XMLHttpRequest error')) {
+    return 'Could not reach the server. Check your internet connection and try again.';
+  }
+  if (error is FunctionException) {
+    return 'The server could not complete this action (error ${error.status}). Please try again.';
+  }
+  // Name the error type so a report can be traced.
+  return 'Something went wrong. Please try again. (${error.runtimeType})';
 }
 
 // Error codes raised by 20261021_account_blocking.sql. Checked before the
@@ -256,6 +277,8 @@ void showAppError(
   Object error, {
   VoidCallback? retry,
 }) async {
+  // The real error, in the browser console / debug log.
+  debugPrint('App error (${error.runtimeType}): $error');
   if (!context.mounted || _errorDialogVisible) return;
   ScaffoldMessenger.maybeOf(context)?.hideCurrentSnackBar();
   _errorDialogVisible = true;
